@@ -25,6 +25,25 @@ const hands = require("./windows")(load("koffi"));
 const results = path.resolve("live-results");
 fs.mkdirSync(results, { recursive: true });
 
+// On a slow computer PowerShell takes longer to start, and not always as long.
+// Loading the whole machine would slow down the test too, so only wait there.
+const slow = Number(process.env.LIVE_SLOW || 0);
+if (slow) {
+  const file = path.join(checkout, "app", "controls", "windows.js");
+  const code = fs.readFileSync(file, "utf8");
+  const first = "$ErrorActionPreference = 'Stop'\n";
+  if (!code.includes(first)) throw Error("No place to wait in windows.js");
+  fs.writeFileSync(
+    file,
+    code.replace(
+      first,
+      () =>
+        first +
+        `[Threading.Thread]::Sleep([Random]::new().Next(${Math.floor(slow)}))\n`,
+    ),
+  );
+}
+
 const temporary = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
 async function until(check, ms = 10000, step = 40) {
   const end = performance.now() + ms;
@@ -37,9 +56,6 @@ async function until(check, ms = 10000, step = 40) {
 
 // A normal browser with its suggestions on and nothing else changed.
 async function openBrowser(site) {
-  // Other programs that want the processor too, as on a slow computer.
-  for (let i = 0; i < Number(process.env.LIVE_BUSY || 0); i++)
-    spawn(process.execPath, ["-e", "for (;;);"], { stdio: "ignore" }).unref();
   const places = [
     "Google/Chrome/Application/chrome.exe",
     "Microsoft/Edge/Application/msedge.exe",

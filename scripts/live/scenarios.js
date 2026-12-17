@@ -268,6 +268,19 @@ module.exports = function scenarios({
       return { ...end, hits: hits.length, right: hits.length === 4 };
     },
   });
+  const middle = {
+    id: "E4",
+    name: "The middle of a button, no question",
+    prepare: () => look("still"),
+    async run(app) {
+      await fresh();
+      const end = await app.ask("Press the blue button", {
+        turns: [[click(await at("button"))]],
+      });
+      const hits = (await log()).filter((e) => e.click === "button");
+      return { ...end, hits: hits.length, right: hits.length === 1 };
+    },
+  };
   const corner = {
     id: "E3",
     name: "Close button, not Maximize",
@@ -521,6 +534,7 @@ module.exports = function scenarios({
     counter("E1", "Four presses in one batch", false),
     counter("E2", "Four presses, one per turn", true),
     corner,
+    middle,
     notepad("F1", "Open Notepad and type, one batch", false),
     notepad("F2", "Open Notepad, look, then type", true),
     secondNote,
