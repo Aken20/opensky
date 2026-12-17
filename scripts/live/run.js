@@ -433,6 +433,11 @@ function report(facts, rows) {
         .map(([k, n]) => `${n}× ${k}`)
         .join("<br>")} |`,
     );
+    const hidden = trials.filter((t) => t.moment?.questionOnTop === false);
+    if (hidden.length)
+      lines.push(
+        `| | | ${hidden.length}× the question was behind another window | |`,
+      );
     const stuck = count("noWayToType");
     if (stuck.length)
       lines.push(`| | | ${stuck[0][1]}× no text box after the pause | |`);

@@ -134,20 +134,24 @@ module.exports = function scenarios({
       let moment;
       const end = await app.ask("Write the note here", {
         turns: [[type(sentence)]],
-        during: async () => {
-          const { allow } = await question(app);
-          const under = hands.windowAt(allow.x, allow.y);
-          moment = {
-            under:
-              under.pid === app.child.pid ? "the question" : "another window",
-          };
-          await hands.click(allow.x, allow.y);
-        },
+        during: async () => (moment = await allowIt(app)),
       });
       const got = await value("field");
       return { ...end, moment, got, right: got === sentence };
     },
   };
+  // Clicks where Allow is, and tells which window that click really goes to.
+  async function allowIt(app) {
+    const { allow } = await question(app);
+    const under = hands.windowAt(allow.x, allow.y);
+    const moment = {
+      taskbarOnTop: hands.taskbarOnTop(),
+      questionOnTop: under.pid === app.child.pid,
+    };
+    if (!moment.questionOnTop) hands.screenshot(app.picture("question"));
+    await hands.click(allow.x, allow.y);
+    return moment;
+  }
   async function question(app) {
     await app.question();
     // People read it first.
@@ -408,15 +412,7 @@ module.exports = function scenarios({
     label(30),
     label(200),
     label(90, true),
-    approve("B1", "Click approved with Allow", async (app) => {
-      const { allow } = await question(app);
-      const under = hands.windowAt(allow.x, allow.y);
-      hands.screenshot(app.picture("question"));
-      await hands.click(allow.x, allow.y);
-      return under.pid === app.child.pid
-        ? { under: "the question" }
-        : { under: "another window", hidden: true };
-    }),
+    approve("B1", "Click approved with Allow", allowIt),
     approve("B2", "Click approved with Ctrl+Shift+Enter", async (app) => {
       await question(app);
       await hands.press([17, 16, 13], 90);

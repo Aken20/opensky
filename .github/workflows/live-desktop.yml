@@ -32,7 +32,7 @@ jobs:
         run: echo "plan=$(jq -c --arg ref "$REF" 'if $ref != "" then .refs = [$ref] else . end' scripts/live/plan.json)" >> "$GITHUB_OUTPUT"
   live:
     needs: plan
-    name: ${{ matrix.group.only }} · ${{ matrix.group.scale }}% · ${{ matrix.os }} · ${{ matrix.ref }}
+    name: ${{ matrix.group.only }} · ${{ matrix.group.scale }}% ${{ matrix.group.browser }} ${{ matrix.group.submit }} · ${{ matrix.os }} · ${{ matrix.ref }}
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +65,7 @@ jobs:
         env:
           LIVE_REF: ${{ matrix.ref }}
           LIVE_SUBMIT: ${{ matrix.group.submit }}
+          LIVE_BROWSER: ${{ matrix.group.browser }}
           ONLY: ${{ matrix.group.only }}
           RUNS: ${{ matrix.group.runs }}
           SCALE: ${{ matrix.group.scale }}
@@ -72,27 +73,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: live-${{ matrix.ref }}-${{ matrix.os }}-${{ matrix.group.only }}-${{ matrix.group.scale }}
+          name: live-${{ matrix.ref }}-${{ matrix.os }}-${{ matrix.group.only }}-${{ matrix.group.scale }}-${{ matrix.group.browser || 'chrome' }}-${{ matrix.group.submit || 'arrow' }}
           path: live-results
           retention-days: 7
-  probe:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - shell: bash
-        env:
-          PROBE_TARGET: .
-        run: |
-          npm ci --ignore-scripts
-          node node_modules/electron/install.js
-          node scripts/start.js scripts/live/probe.js

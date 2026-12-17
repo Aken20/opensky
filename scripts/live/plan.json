@@ -4,8 +4,30 @@
   "groups": [
     {
       "only": "B",
-      "runs": 3,
+      "runs": 20,
       "scale": 100
+    },
+    {
+      "only": "F,H1,H2",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "H3,H4,H5,H6",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "C,D",
+      "runs": 20,
+      "scale": 100,
+      "browser": "edge"
+    },
+    {
+      "only": "C,G",
+      "runs": 20,
+      "scale": 100,
+      "submit": "enter"
     }
   ]
 }

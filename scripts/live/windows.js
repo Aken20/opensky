@@ -82,6 +82,11 @@ module.exports = function windows(ffi) {
     return list;
   }
 
+  // Windows keeps some windows above all others, normally also the taskbar.
+  const longOf = f("intptr_t GetWindowLongPtrW(intptr_t, int)");
+  const onTop = (window) => !!(Number(longOf(window, -20)) & 8);
+  const taskbarOnTop = () => onTop(findNext(0, 0, "Shell_TrayWnd", null));
+
   const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46]);
   function key(code, down) {
     const b = Buffer.alloc(40);
@@ -231,6 +236,8 @@ module.exports = function windows(ffi) {
     windowsOpen,
     watchForeground,
     content,
+    onTop,
+    taskbarOnTop,
     child,
     closeButton,
     rect,
