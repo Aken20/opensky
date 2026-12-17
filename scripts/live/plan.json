@@ -1,10 +1,59 @@
 {
-  "refs": [
-    "f381708903082ff802ca7e0c8e83c18388d73153",
-    "4b91a3a6851d4c73711be7fc86ad1feffa5b1256"
-  ],
+  "refs": ["1f1365b901bec7f79723a310d06f063d14106f0d"],
   "os": ["windows-latest", "windows-2022"],
   "groups": [
+    {
+      "only": "A,N",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "B",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "C",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "D,E",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "F,G",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "H",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "A90,D",
+      "runs": 20,
+      "scale": 150
+    },
+    {
+      "only": "C",
+      "runs": 20,
+      "scale": 150
+    },
+    {
+      "only": "C,G",
+      "runs": 20,
+      "scale": 100,
+      "submit": "enter"
+    },
+    {
+      "only": "C,D",
+      "runs": 20,
+      "scale": 100,
+      "browser": "edge"
+    },
     {
       "only": "D,E1,E4",
       "runs": 20,
@@ -12,7 +61,7 @@
       "slow": 1800
     },
     {
-      "only": "B2,B4",
+      "only": "B1,B2,B4",
       "runs": 20,
       "scale": 100,
       "slow": 1800
@@ -28,6 +77,58 @@
       "runs": 20,
       "scale": 100,
       "slow": 1800
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "slow": 1800,
+      "n": 0
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "slow": 1800,
+      "n": 1
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "slow": 1800,
+      "n": 2
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "slow": 1800,
+      "n": 3
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "n": 0
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "n": 1
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "n": 2
+    },
+    {
+      "only": "B3",
+      "runs": 4,
+      "scale": 100,
+      "n": 3
     }
   ]
 }

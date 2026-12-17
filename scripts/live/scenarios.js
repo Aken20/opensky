@@ -108,20 +108,20 @@ module.exports = function scenarios({
   });
 
   // --- B: a click that somebody has to approve (#79, #175, #222)
-  const approve = (id, name, how, aside = [14, 6]) => ({
+  const approve = (id, name, how, [which, ...aside] = ["button", 14, 6]) => ({
     id,
     name,
     asks: "all",
     prepare: () => look("still"),
     async run(app) {
       await fresh();
-      const target = await at("button", ...aside);
+      const target = await at(which, ...aside);
       let moment;
       const end = await app.ask("Press the blue button", {
         turns: [[click(target)]],
         during: async (a) => (moment = await how(a)),
       });
-      const hits = (await log()).filter((e) => e.click === "button");
+      const hits = (await log()).filter((e) => e.click === which);
       return { ...end, moment, hits, right: hits.length === 1 };
     },
   });
@@ -274,10 +274,10 @@ module.exports = function scenarios({
     prepare: () => look("still"),
     async run(app) {
       await fresh();
-      const end = await app.ask("Press the blue button", {
-        turns: [[click(await at("button"))]],
+      const end = await app.ask("Press the counter", {
+        turns: [[click(await at("counter"))]],
       });
-      const hits = (await log()).filter((e) => e.click === "button");
+      const hits = (await log()).filter((e) => e.click === "counter");
       return { ...end, hits: hits.length, right: hits.length === 1 };
     },
   };
@@ -524,7 +524,7 @@ module.exports = function scenarios({
     }),
     words,
     // Opensky can press a button through the app itself if it's hit there.
-    approve("B4", "Click in the middle of a button", allowIt, []),
+    approve("B4", "Click in the middle of a button", allowIt, ["counter"]),
     form("C1", "Click a box, type, Enter. Still page", "still"),
     form("C2", "The same with a ticking clock", "clock"),
     form("C3", "The same with a video", "video"),

@@ -74,6 +74,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: live-${{ matrix.ref }}-${{ matrix.os }}-${{ matrix.group.only }}-${{ matrix.group.scale }}-${{ matrix.group.browser || 'chrome' }}-${{ matrix.group.submit || 'arrow' }}-${{ matrix.group.slow || 'normal' }}
+          name: live-${{ matrix.ref }}-${{ matrix.os }}-${{ matrix.group.only }}-${{ matrix.group.scale }}-${{ matrix.group.browser || 'chrome' }}-${{ matrix.group.submit || 'arrow' }}-${{ matrix.group.slow || 'normal' }}-${{ matrix.group.n || 0 }}
           path: live-results
           retention-days: 7
