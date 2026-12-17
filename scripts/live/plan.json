@@ -1,5 +1,5 @@
 {
-  "refs": ["fix/false-pauses"],
+  "refs": ["65f1e053b6e304e36710ddf7a24280167e4a652b"],
   "os": ["windows-latest", "windows-2022"],
   "groups": [
     {

@@ -6,7 +6,7 @@ It takes over the desktop: it moves the pointer, types and closes Notepad. `run.
 
 ## Run it
 
-1. Put the branches, tags or commits to test in `refs` in [plan.json](plan.json).
+1. Put the branches, tags or commits to test in `refs` in [plan.json](plan.json). Use the commit for a branch with a `/` in its name, because results can’t be saved under it.
 2. Push to `test/live-desktop`. The [workflow](../../.github/workflows/live-desktop.yml) checks out each of them next to these scripts and runs the same scenarios.
 3. Read the table in the run's summary. The artifacts hold `results.json`, a screenshot of each unexpected result, and the two pictures Opensky compared when it said that the target changed.
 
