@@ -11,6 +11,7 @@ module.exports = async function serve() {
     turns: [], // What the AI answers, one batch of steps per request.
     delay: 0, // How long it thinks.
     asked: 0,
+    heldBack: false, // Opensky told the AI that it kept the rest of a batch.
     picture: null, // The last screen that Opensky sent.
     visits: [],
   };
@@ -25,6 +26,7 @@ module.exports = async function serve() {
     const pictures = body.match(/data:image\/jpeg;base64,[^"]+/g);
     if (pictures) state.picture = pictures.at(-1).split(",")[1];
     state.asked++;
+    state.heldBack = body.includes("Remaining actions were skipped");
     const mine = state.turns;
     if (state.delay) await wait(state.delay);
     const steps = mine.shift();

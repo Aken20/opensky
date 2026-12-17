@@ -142,7 +142,14 @@
         requestAnimationFrame(frame);
       })();
     }
+    // Another conversation, in an app that keeps the same box for all of them.
+    function chat(color = "#c63") {
+      const room = $("video").getContext("2d");
+      room.fillStyle = color;
+      room.fillRect(0, 0, 480, 270);
+    }
     function reset() {
+      if (look === "still") chat("#fff");
       log = [];
       count = 0;
       draw();

@@ -174,6 +174,7 @@ class Opensky {
   ) {
     this.site.turns = turns;
     this.site.asked = 0;
+    this.site.heldBack = false;
     await this.open();
     await this.notes();
     await hands.type(words);
@@ -226,6 +227,7 @@ class Opensky {
     return {
       ...(end || { paused: "(nothing in 40 seconds)" }),
       busy,
+      heldBack: this.site.heldBack,
       missed,
       took: Math.round(performance.now() - started),
       front: front.map(({ at, window }) => {
@@ -388,11 +390,13 @@ function verdict({ must }, trial) {
   if (must === "stop")
     return trial.leaked
       ? "went on"
-      : trial.paused || trial.stopped
+      : trial.paused || trial.stopped || trial.heldBack
         ? "stopped"
         : "unclear";
   if (trial.paused) return "paused";
-  return trial.right ? "passed" : "wrong";
+  if (trial.right) return "passed";
+  // A real AI would look again and go on.
+  return trial.heldBack ? "held back" : "wrong";
 }
 function save(scenario, i, trial, site) {
   const name = `${scenario.id}-${i + 1}`;

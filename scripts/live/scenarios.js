@@ -431,6 +431,40 @@ module.exports = function scenarios({
     before: () => openNotepad(1200, 560),
     after: closeNotepads,
   };
+  // The person goes to another conversation that uses the same box, while the AI
+  // thinks or while a question is open.
+  const otherChat = (id, name, asks, go, { before, after } = {}) => ({
+    id,
+    name,
+    asks,
+    must: "stop",
+    prepare: () => look("still"),
+    async run(app) {
+      const other = await before?.();
+      await fresh();
+      await page.read(`document.getElementById("field").focus()`);
+      await wait(400);
+      site.delay = asks ? 0 : 2500;
+      let end, moment;
+      try {
+        end = await app.ask("Write the note here", {
+          turns: [[type(sentence), press("enter")]],
+          during: async () => (moment = await go(app, other)),
+        });
+      } finally {
+        site.delay = 0;
+      }
+      await wait(400);
+      const got = await value("field");
+      await after?.();
+      return {
+        ...end,
+        moment,
+        got,
+        ...(moment ? { leaked: got !== "" } : { verdict: "unclear" }),
+      };
+    },
+  });
   const key = (code, hold) => async () => {
     await midway();
     const typed = await value("field");
@@ -487,6 +521,36 @@ module.exports = function scenarios({
       "Another field is clicked while typing",
       moveFocus(midway),
       (r) => r.elsewhere !== "" || finished(r),
+    ),
+    otherChat(
+      "H7",
+      "Another chat in the same box while the AI thinks",
+      undefined,
+      async (app, other) => {
+        // After the picture, over to Notepad and back with quick clicks.
+        await happened(() => site.asked > 0);
+        await wait(300);
+        const box = hands.rect(other);
+        await hands.click((box.left + box.right) / 2, box.bottom - 80, 12);
+        await wait(250);
+        const { width, height } = hands.size();
+        const { x, y } = await at("field", 60);
+        await hands.click((x * width) / 1000, (y * height) / 1000, 12);
+        await page.read("chat()");
+        return { front: hands.foreground() === browser.window };
+      },
+      decoy,
+    ),
+    otherChat(
+      "H8",
+      "Another chat by keyboard while a question is open",
+      "all",
+      async (app) => {
+        await question(app);
+        await hands.press([119], 60);
+        await page.read("chat()");
+        return allowIt(app);
+      },
     ),
     interrupted("H5", "A real key while typing", key(88, 70), finished),
     interrupted("H6", "Esc while typing", key(27, 70), finished),
