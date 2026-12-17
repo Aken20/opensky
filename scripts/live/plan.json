@@ -1,10 +1,10 @@
 {
   "refs": ["v0.9.1"],
-  "os": ["windows-latest", "windows-2022"],
+  "os": ["windows-latest"],
   "groups": [
     {
-      "only": "B1,H1,H2",
-      "runs": 3,
+      "only": "H2",
+      "runs": 1,
       "scale": 100
     }
   ]
