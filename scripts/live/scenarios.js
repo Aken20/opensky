@@ -115,7 +115,6 @@ module.exports = function scenarios({
       const target = await at("button", 14, 6);
       let moment;
       const end = await app.ask("Press the blue button", {
-        enter: id === "B3",
         turns: [[click(target)]],
         during: async (a) => (moment = await how(a)),
       });
@@ -123,6 +122,32 @@ module.exports = function scenarios({
       return { ...end, moment, hits, right: hits.length === 1 };
     },
   });
+  // Typing doesn't show Opensky's own pointer, so this question comes alone.
+  const words = {
+    id: "B3",
+    name: "Typing approved with Allow",
+    asks: "all",
+    prepare: () => look("still"),
+    async run(app) {
+      await fresh();
+      await page.read(`document.getElementById("field").focus()`);
+      let moment;
+      const end = await app.ask("Write the note here", {
+        turns: [[type(sentence)]],
+        during: async () => {
+          const { allow } = await question(app);
+          const under = hands.windowAt(allow.x, allow.y);
+          moment = {
+            under:
+              under.pid === app.child.pid ? "the question" : "another window",
+          };
+          await hands.click(allow.x, allow.y);
+        },
+      });
+      const got = await value("field");
+      return { ...end, moment, got, right: got === sentence };
+    },
+  };
   async function question(app) {
     await app.question();
     // People read it first.
@@ -384,57 +409,19 @@ module.exports = function scenarios({
     label(200),
     label(90, true),
     approve("B1", "Click approved with Allow", async (app) => {
-      const known = hands.history(0, new Set()).all();
-      const story = hands.history(app.child.pid, known);
-      const timer = setInterval(() => story.look(), 3);
-      const { allow, where } = await question(app);
-      clearInterval(timer);
-      hands.screenshot(
-        require("node:path").resolve(
-          "live-results/question-" + Date.now() + ".png",
-        ),
-      );
+      const { allow } = await question(app);
       const under = hands.windowAt(allow.x, allow.y);
-      const own = hands.own(app.child.pid);
-      const { main } = require("./inspect").explain;
-      const tops = () =>
-        hands
-          .own(app.child.pid)
-          .map((l) => /^(\d+) (.*?) visible.* ex=(\w+)/.exec(l))
-          .map((m) => m[1] + (parseInt(m[3], 16) & 8 ? " top" : " not"))
-          .join(", ");
-      const tried = { start: tops() };
-      for (const code of [
-        "p.isAlwaysOnTop()",
-        "p.setAlwaysOnTop(true, 'floating')",
-        "p.moveTop()",
-        "(p.setAlwaysOnTop(false), p.setAlwaysOnTop(true, 'floating'))",
-        "p.setAlwaysOnTop(true, 'screen-saver')",
-        "(p.hide(), p.setAlwaysOnTop(true, 'floating'), p.showInactive())",
-      ]) {
-        const said = await main
-          .read(
-            `(() => { const { BrowserWindow } = process.mainModule.require("electron"); const p = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith("review.html")); const r = ${code}; return r === undefined ? null : r; })()`,
-          )
-          .catch((e) => e.message);
-        await wait(150);
-        tried[code] = [said, tops()];
-      }
+      hands.screenshot(app.picture("question"));
       await hands.click(allow.x, allow.y);
-      await wait(100);
-      return { tried, under };
-    }),
-    approve("B3", "Allow, sent with Enter", async (app) => {
-      await question(app);
-      const { main } = require("./inspect").explain;
-      await wait(0);
-      void main;
-      return { own: hands.own(app.child.pid) };
+      return under.pid === app.child.pid
+        ? { under: "the question" }
+        : { under: "another window", hidden: true };
     }),
     approve("B2", "Click approved with Ctrl+Shift+Enter", async (app) => {
       await question(app);
       await hands.press([17, 16, 13], 90);
     }),
+    words,
     form("C1", "Click a box, type, Enter. Still page", "still"),
     form("C2", "The same with a ticking clock", "clock"),
     form("C3", "The same with a video", "video"),

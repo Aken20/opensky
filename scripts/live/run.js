@@ -231,6 +231,7 @@ class Opensky {
       notes: end?.paused || !end ? notes : [],
     };
   }
+  picture = (name) => path.join(results, `${name}-${Date.now()}.png`);
   // Where the buttons of the question are, in real pixels.
   async question() {
     const panel = await connect(
@@ -243,7 +244,6 @@ class Opensky {
       if (!(await until(() => panel.read(ready), 5000)))
         throw Error("The question can't be answered");
       return await panel.read(`Object.fromEntries([
-        ["where", [screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight]],
         ...["allow", "cancel", "stop"].map((id) => {
           const b = document.getElementById(id).getBoundingClientRect();
           return [id, {

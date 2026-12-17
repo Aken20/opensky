@@ -105,8 +105,6 @@ async function explain(port, directory) {
         condition: note(facts),
       })
       .catch((e) => console.log("No note at", file, line + 1, e.message));
-  // Temporary diagnostics.
-  explain.main = main;
   return () =>
     main
       .read("JSON.stringify((globalThis.liveNotes || []).splice(0))")
