@@ -70,6 +70,7 @@
     height="120"
     style="left: 80px; top: 500px"
   ></canvas>
+  <button id="toggle" style="left: 340px; top: 520px">Turn on</button>
   <p id="clock" style="left: 620px; top: 480px"></p>
   <canvas
     id="video"
@@ -114,6 +115,16 @@
       draw();
     };
     draw();
+    // A real button that looks different once it's pressed, however that's done.
+    let turns = 0;
+    function turned() {
+      $("toggle").textContent = turns ? "Turned " + turns : "Turn on";
+      $("toggle").style.background = turns % 2 ? "#283" : "#36c";
+    }
+    $("toggle").onclick = () => {
+      turns++;
+      turned();
+    };
     // A code with a box for each digit. The page moves to the next one itself.
     const digits = [];
     if (look === "code")
@@ -151,8 +162,9 @@
     function reset() {
       if (look === "still") chat("#fff");
       log = [];
-      count = 0;
+      count = turns = 0;
       draw();
+      turned();
       $("field").value = $("other").value = "";
       for (const box of digits) box.value = "";
       document.activeElement.blur();

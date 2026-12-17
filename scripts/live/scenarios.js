@@ -274,10 +274,10 @@ module.exports = function scenarios({
     prepare: () => look("still"),
     async run(app) {
       await fresh();
-      const end = await app.ask("Press the counter", {
-        turns: [[click(await at("counter"))]],
+      const end = await app.ask("Turn it on", {
+        turns: [[click(await at("toggle"))]],
       });
-      const hits = (await log()).filter((e) => e.click === "counter");
+      const hits = (await log()).filter((e) => e.click === "toggle");
       return { ...end, hits: hits.length, right: hits.length === 1 };
     },
   };
@@ -524,7 +524,7 @@ module.exports = function scenarios({
     }),
     words,
     // Opensky can press a button through the app itself if it's hit there.
-    approve("B4", "Click in the middle of a button", allowIt, ["counter"]),
+    approve("B4", "Click in the middle of a button", allowIt, ["toggle"]),
     form("C1", "Click a box, type, Enter. Still page", "still"),
     form("C2", "The same with a ticking clock", "clock"),
     form("C3", "The same with a video", "video"),
