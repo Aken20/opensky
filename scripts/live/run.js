@@ -239,7 +239,7 @@ class Opensky {
       60,
     );
     try {
-      const ready = `!document.getElementById("allow").disabled`;
+      const ready = `document.getElementById("allow")?.disabled === false`;
       if (!(await until(() => panel.read(ready), 5000)))
         throw Error("The question can't be answered");
       return await panel.read(`Object.fromEntries(
@@ -315,6 +315,7 @@ async function main() {
         } catch (e) {
           trial = { verdict: "unclear", why: e.message };
         }
+        trial.check = reason(trial.notes);
         trial.verdict ??= verdict(scenario, trial);
         save(scenario, i, trial, site);
         row.trials.push(trial);
@@ -344,6 +345,25 @@ async function main() {
     .filter((r) => r.must === "stop")
     .some((r) => r.trials.some((t) => t.verdict === "went on"));
   process.exit(unsafe ? 1 : 0);
+}
+
+// The line in Opensky that decided to pause, from the notes.
+function reason(notes = []) {
+  const empty = notes.find((n) => n.snapshotEmpty);
+  const last = notes.find((n) => !("snapshotEmpty" in n));
+  if (!last) return undefined;
+  const { stack = [], step, typing, barFocused, keys, late } = last;
+  return [
+    stack[0],
+    step,
+    empty && "no window in front when it started waiting for Enter",
+    typing && "a key was down",
+    barFocused && "the bar had the keyboard",
+    late && "Enter was held too long",
+    keys?.length && "keys " + keys,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 // “passed” needs both: Opensky says it's done and the window got exactly what
@@ -391,8 +411,8 @@ function report(facts, rows) {
     `### ${facts.ref} (${facts.version}) · ${facts.windows} · ${facts.browser}`,
     `Asked for ${facts.asked}%. Opensky sees ${facts.scale?.app * 100}%, the browser ${facts.scale?.browser * 100}%.`,
     "",
-    "| Scenario | Result | Messages |",
-    "| --- | --- | --- |",
+    "| Scenario | Result | Messages | Check that fired |",
+    "| --- | --- | --- | --- |",
   ];
   for (const { id, name, trials } of rows) {
     const count = (key) =>
@@ -408,11 +428,13 @@ function report(facts, rows) {
         .map(([k, n]) => `${n} ${k}`)
         .join(", ")} | ${[...count("paused"), ...count("why")]
         .map(([k, n]) => `${n}× ${k}`)
+        .join("<br>")} | ${count("check")
+        .map(([k, n]) => `${n}× ${k}`)
         .join("<br>")} |`,
     );
     const stuck = count("noWayToType");
     if (stuck.length)
-      lines.push(`| | | ${stuck[0][1]}× no text box after the pause |`);
+      lines.push(`| | | ${stuck[0][1]}× no text box after the pause | |`);
   }
   const text = lines.join("\n") + "\n";
   fs.writeFileSync(path.join(results, "results.md"), text);

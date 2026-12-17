@@ -12,7 +12,6 @@ module.exports = function windows(ffi) {
 
   const send = f("uint32_t SendInput(uint32_t, const void *, int)");
   const foreground = f("intptr_t GetForegroundWindow()");
-  const setForeground = f("int SetForegroundWindow(intptr_t)");
   const held = f("int16_t GetAsyncKeyState(int)");
   const findNext = f(
     "intptr_t FindWindowExW(intptr_t, intptr_t, const char16_t *, const char16_t *)",
@@ -174,20 +173,6 @@ module.exports = function windows(ffi) {
     if (!xs.length) return null;
     return { x: Math.round((xs[0] + xs.at(-1)) / 2), y, from: xs[0] };
   }
-  // Some programs put themselves in front whatever somebody is doing. Windows
-  // makes that hard, so borrow the attention of the window that has it.
-  const attach = f("int AttachThreadInput(uint32_t, uint32_t, int)");
-  const thread = ffi.load("kernel32.dll").func("uint32_t GetCurrentThreadId()");
-  function takeOver(window) {
-    const from = pidOf(foreground(), null);
-    const mine = thread();
-    attach(mine, from, 1);
-    try {
-      setForeground(window);
-    } finally {
-      attach(mine, from, 0);
-    }
-  }
   function child(window, ...classes) {
     for (const name of classes) {
       const direct = findNext(window, 0, name, null);
@@ -240,7 +225,6 @@ module.exports = function windows(ffi) {
     pointer,
     held: (code) => held(code) < 0,
     foreground,
-    takeOver,
     describe,
     windowsOpen,
     watchForeground,

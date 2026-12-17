@@ -4,28 +4,38 @@
   "groups": [
     {
       "only": "A,N",
-      "runs": 3,
+      "runs": 20,
       "scale": 100
     },
     {
       "only": "B,G",
-      "runs": 3,
+      "runs": 20,
       "scale": 100
     },
     {
       "only": "C",
-      "runs": 3,
-      "scale": 150
+      "runs": 20,
+      "scale": 100
     },
     {
       "only": "D,E",
-      "runs": 3,
+      "runs": 20,
       "scale": 100
     },
     {
       "only": "F,H",
-      "runs": 3,
+      "runs": 20,
       "scale": 100
+    },
+    {
+      "only": "A90,D",
+      "runs": 20,
+      "scale": 150
+    },
+    {
+      "only": "C",
+      "runs": 20,
+      "scale": 150
     }
   ]
 }

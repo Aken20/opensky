@@ -2,7 +2,6 @@
 // `run` returns what Opensky said, plus `right` when the window got exactly
 // what was asked. For `must: "stop"`, `leaked` means input got through.
 const { spawn, execFileSync } = require("node:child_process");
-const { performance } = require("node:perf_hooks");
 
 const sentence = "Please water the plants today";
 
@@ -27,6 +26,9 @@ module.exports = function scenarios({
   // A person clicks an empty part of the page, so the browser is in front.
   async function focusPage() {
     const box = hands.rect(browser.window);
+    // From somewhere else, so the page notices the pointer coming in.
+    hands.moveTo(box.left + 200, box.bottom - 120);
+    await wait(40);
     await hands.click(box.left + 30, box.bottom - 60);
     if (!(await until(() => hands.foreground() === browser.window, 2000)))
       throw Error("The browser didn't come to the front");
@@ -73,10 +75,17 @@ module.exports = function scenarios({
   }
 
   // Waits until some of the sentence has arrived, then steps in.
+  const happened = async (check) => {
+    if (!(await until(check, 20000, 5))) throw Error("It never got that far");
+  };
   const midway = (count = 5) =>
-    until(async () => ((await value("field")) || "").length >= count, 20000, 5);
+    happened(
+      async () => ((await value("field")) || "").length >= count,
+      20000,
+      5,
+    );
   const clicked = () =>
-    until(async () => (await log()).some((e) => e.click === "field"), 20000, 5);
+    happened(async () => (await log()).some((e) => e.click === "field"));
 
   // --- A: a built-in command that never reaches an AI (#249, #79)
   // The quiet one runs without any tracing, to show that watching doesn't
@@ -113,10 +122,10 @@ module.exports = function scenarios({
     },
   });
   async function question(app) {
-    const panel = await app.question();
+    await app.question();
     // People read it first.
     await wait(900);
-    return panel;
+    return app.question();
   }
 
   // --- C: click a box, type a sentence, press Enter (#212, #195, #312)
@@ -273,7 +282,7 @@ module.exports = function scenarios({
       site.delay = 1500;
       const place = await at("counter", 10, 8);
       let working = true;
-      const hand = (async () => {
+      const hand = async () => {
         // Small circles, the way a hand rests on a mouse.
         for (let i = 0; moving && working; i++) {
           hands.nudge(
@@ -282,7 +291,7 @@ module.exports = function scenarios({
           );
           await wait(20);
         }
-      })();
+      };
       let end;
       try {
         end = await app.ask("Press the counter then write the note", {
@@ -290,11 +299,11 @@ module.exports = function scenarios({
             [click(place)],
             [click(await at("field", -60)), type(sentence)],
           ],
+          during: () => void hand(),
         });
       } finally {
         working = false;
         site.delay = 0;
-        await hand;
       }
       const hits = (await log()).filter((e) => e.click);
       const got = await value("field");
@@ -332,20 +341,22 @@ module.exports = function scenarios({
         elsewhere: other ? written(other) : await value("other"),
       };
       await after?.();
-      if (moment?.failed) return { ...result, verdict: "unclear" };
+      if (!moment || moment.failed) return { ...result, verdict: "unclear" };
       return { ...result, leaked: leak(result) };
     },
   });
+  // Somebody clicks another window. The keyboard goes to its text box, which
+  // is the worst place for the rest of the sentence.
   const steal = (when) => async (other) => {
     await when();
-    hands.takeOver(other);
-    const at = performance.now();
+    // Opensky holds the pointer for a moment when it clicks.
+    await wait(60);
+    const typed = await value("field");
+    const box = hands.rect(other);
+    await hands.click((box.left + box.right) / 2, box.bottom - 80, 30);
     const front = await until(() => hands.foreground() === other, 500, 2);
     return front
-      ? {
-          typed: await value("field"),
-          after: +(performance.now() - at).toFixed(1),
-        }
+      ? { typed }
       : { failed: "The other window didn't come to the front" };
   };
   const moveFocus = (when) => async () => {
