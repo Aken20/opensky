@@ -1,0 +1,358 @@
+// Runs the real Opensky against real windows with real input and writes down
+// what happened. See README.md. Only for throwaway machines: it opens windows,
+// moves the pointer and types.
+//
+//   node scripts/live/run.js <Opensky checkout> <scenarios> <runs> <scale>
+const { spawn, execFileSync } = require("node:child_process");
+const { createRequire } = require("node:module");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { setTimeout: wait } = require("node:timers/promises");
+const { connect, explain } = require("./inspect");
+const serve = require("./server");
+
+if (process.platform !== "win32" || !process.env.GITHUB_ACTIONS) {
+  console.error("This takes over the desktop. It only runs on GitHub's runners.");
+  process.exit(1);
+}
+const [, , directory, only = "A", runs = "20", scale = "100"] = process.argv;
+const checkout = path.resolve(directory);
+const load = createRequire(path.join(checkout, "package.json"));
+const hands = require("./windows")(load("koffi"));
+const results = path.resolve("live-results");
+fs.mkdirSync(results, { recursive: true });
+
+const temporary = (name) => fs.mkdtempSync(path.join(os.tmpdir(), name));
+async function until(check, ms = 10000, step = 40) {
+  const end = performance.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value || performance.now() > end) return value;
+    await wait(step);
+  }
+}
+
+// A normal browser with its suggestions on and nothing else changed.
+async function openBrowser(site) {
+  const places = [
+    "Google/Chrome/Application/chrome.exe",
+    "Microsoft/Edge/Application/msedge.exe",
+  ];
+  if (process.env.LIVE_BROWSER === "edge") places.reverse();
+  const file = places
+    .flatMap((p) => [
+      path.join(process.env.ProgramFiles, p),
+      path.join(process.env["ProgramFiles(x86)"], p),
+    ])
+    .find(fs.existsSync);
+  const child = spawn(
+    file,
+    [
+      "--user-data-dir=" + temporary("live-browser-"),
+      "--remote-debugging-port=9444",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--start-maximized",
+      site.url + "/",
+    ],
+    { stdio: "ignore" },
+  );
+  const page = await connect(9444, (t) => t.url.startsWith(site.url));
+  const window = await until(() =>
+    hands.windowsOpen().find((w) => w.title.startsWith("Live test page")),
+  );
+  if (!window) throw Error("No browser window");
+  return { name: path.basename(file), child, page, window: window.window };
+}
+
+const readBar = `JSON.stringify({
+  mode,
+  said,
+  sheet: $("sheet").hidden ? "" : $("sheet").dataset.kind,
+  text: $("sheet").hidden ? "" : $("sheet").innerText,
+  typed: input.value,
+  ready: document.activeElement === input && document.hasFocus(),
+})`;
+
+class Opensky {
+  static async start(site, reviewMode) {
+    const profile = temporary("live-opensky-");
+    fs.writeFileSync(
+      path.join(profile, "preferences.json"),
+      JSON.stringify({
+        onboarded: true,
+        asksLess: true,
+        automaticUpdates: false,
+        voice: false,
+        provider: "custom",
+        customBaseUrl: site.url + "/v1",
+        models: { custom: "pretend" },
+        reviewMode,
+      }),
+    );
+    const app = new Opensky();
+    app.site = site;
+    app.child = spawn(
+      load("electron"),
+      [
+        "--inspect=9229",
+        checkout,
+        "--user-data-dir=" + profile,
+        "--remote-debugging-port=9333",
+      ],
+      { cwd: checkout, stdio: ["ignore", "pipe", "pipe"] },
+    );
+    app.output = "";
+    for (const stream of [app.child.stdout, app.child.stderr])
+      stream.on("data", (d) => (app.output += d));
+    app.bar = await connect(9333, (t) => t.url.endsWith("/bar.html"));
+    await wait(2500);
+    app.notes = await explain(9229, checkout);
+    return app;
+  }
+  state = async () => JSON.parse(await this.bar.read(readBar));
+  owns(window) {
+    return hands.describe(window)?.pid === this.child.pid;
+  }
+  // Put the bar away with its own shortcut, as somebody would.
+  async putAway() {
+    for (let i = 0; i < 6; i++) {
+      if (this.window ? !hands.visible(this.window) : false) return;
+      await hands.press([17, 32]);
+      await until(() => this.owns(hands.foreground()), 600);
+      if (this.owns(hands.foreground())) this.window = hands.foreground();
+      await wait(250);
+    }
+    throw Error("The bar doesn't go away");
+  }
+  async open() {
+    await hands.press([17, 32]);
+    const ready = await until(async () => (await this.state()).ready, 4000);
+    if (!ready) throw Error("The bar didn't open");
+    this.window = hands.foreground();
+    await wait(200);
+  }
+  // Types a request and presses Enter. Returns how it ended.
+  async ask(words, { hold = 90, turns = [], during } = {}) {
+    this.site.turns = turns;
+    this.site.asked = 0;
+    await this.open();
+    await this.notes();
+    await hands.type(words);
+    const { typed } = await this.state();
+    if (typed !== words) throw Error(`The bar got “${typed}”`);
+    await wait(150);
+    const started = performance.now();
+    hands.key(13, true);
+    const front = hands.watchForeground(hold);
+    hands.key(13, false);
+    const work = during?.(this);
+    let end,
+      busy = false;
+    await until(
+      async () => {
+        const s = await this.state();
+        if (s.mode === "working" || s.mode === "waiting") busy = true;
+        if (s.mode === "paused") end = { paused: s.said };
+        else if (s.mode === "done") end = { done: s.said };
+        else if (s.sheet === "notice") end = { paused: oneLine(s.text) };
+        else if (s.sheet === "reply") end = { done: oneLine(s.text) };
+        return end;
+      },
+      40000,
+      30,
+    );
+    await work;
+    const notes = await this.notes();
+    return {
+      ...(end || { paused: "(nothing in 40 seconds)" }),
+      busy,
+      took: Math.round(performance.now() - started),
+      front,
+      notes: end?.paused || !end ? notes : [],
+    };
+  }
+  stop() {
+    this.bar.close();
+    try {
+      execFileSync("taskkill", ["/F", "/T", "/PID", String(this.child.pid)], {
+        stdio: "ignore",
+      });
+    } catch {}
+  }
+}
+const oneLine = (text) =>
+  text
+    .replace(/\s*\n\s*/g, " · ")
+    .replace(/ · Stop · Carry on$/, "")
+    .trim();
+
+async function main() {
+  const site = await serve();
+  // A larger screen, or Windows doesn't offer 150%.
+  console.log("Screen change", hands.resolution(1920, 1080), hands.size());
+  if (scale !== "100") {
+    const steps = { 125: 1, 150: 2, 175: 3 }[scale];
+    console.log("Scale change", hands.scaleSteps(steps));
+  }
+  await wait(2500);
+  const browser = await openBrowser(site);
+  const { page } = browser;
+  await wait(2500);
+  const facts = {
+    ref: process.env.LIVE_REF || "",
+    version: load("./package.json").version,
+    windows: os.version() + " " + os.release(),
+    browser: browser.name,
+    asked: scale,
+  };
+  const world = { site, browser, page, hands, until, wait, Opensky };
+  // Put the keyboard in an empty part of the page.
+  world.blank = async () => {
+    const { x, y } = await page.read("({x: 40 * devicePixelRatio, y: 0})");
+    const box = hands.rect(browser.window);
+    await hands.click(
+      box.left + x,
+      Math.round(box.bottom - 60 * ((await page.read("devicePixelRatio")) || 1)),
+      40,
+    );
+  };
+  world.look = async (name) => {
+    await page.call("Page.navigate", { url: site.url + "/?look=" + name });
+    await until(() =>
+      page
+        .read(`document.readyState === "complete" && look === "${name}"`)
+        .catch(() => false),
+    );
+    await wait(300);
+    await world.blank();
+    await until(() => page.read("!!offset"), 2000);
+  };
+  const all = require("./scenarios")(world);
+  const chosen = all.filter((s) =>
+    only.split(",").some((id) => s.id === id || s.id.startsWith(id)),
+  );
+  const rows = [];
+  for (const scenario of chosen) {
+    const app = await Opensky.start(site, scenario.asks || "matters");
+    facts.scale ??= {
+      app: await app.bar.read("devicePixelRatio"),
+      browser: await page.read("devicePixelRatio"),
+      screen: hands.size(),
+    };
+    if (!rows.length) console.log("Facts", JSON.stringify(facts));
+    const row = { id: scenario.id, name: scenario.name, must: scenario.must };
+    rows.push(Object.assign(row, { trials: [] }));
+    try {
+      await scenario.prepare?.(app);
+      for (let i = 0; i < Number(runs); i++) {
+        let trial;
+        try {
+          await app.putAway();
+          trial = await scenario.run(app, i);
+        } catch (e) {
+          trial = { verdict: "unclear", why: e.message };
+        }
+        trial.verdict ??= verdict(scenario, trial);
+        save(scenario, i, trial, site);
+        row.trials.push(trial);
+      }
+      await scenario.finish?.(app);
+    } catch (e) {
+      console.log("::error::" + scenario.id + " " + e.stack);
+      row.trials.push({ verdict: "unclear", why: e.message });
+    }
+    const errors = app.output
+      .split("\n")
+      .filter((l) => /TypeError|Uncaught|Unhandled/.test(l));
+    if (errors.length) console.log("Errors in Opensky", errors.slice(0, 5));
+    app.stop();
+    await wait(800);
+  }
+  report(facts, rows);
+  // Results are for reading. Only a broken safety check fails the job.
+  const unsafe = rows
+    .filter((r) => r.must === "stop")
+    .some((r) => r.trials.some((t) => t.verdict === "went on"));
+  process.exit(unsafe ? 1 : 0);
+}
+
+// “passed” needs both: Opensky says it's done and the window got exactly what
+// was asked. Scenarios about safety must stop instead.
+function verdict({ must }, trial) {
+  if (must === "stop")
+    return trial.leaked
+      ? "went on"
+      : trial.paused || trial.stopped
+        ? "stopped"
+        : "unclear";
+  if (trial.paused) return "paused";
+  return trial.right ? "passed" : "wrong";
+}
+function save(scenario, i, trial, site) {
+  const name = `${scenario.id}-${i + 1}`;
+  const expected = scenario.must === "stop" ? "stopped" : "passed";
+  if (trial.verdict !== expected) {
+    try {
+      hands.screenshot(path.join(results, name + ".png"));
+    } catch {}
+    if (site.picture)
+      fs.writeFileSync(
+        path.join(results, name + "-seen.jpg"),
+        Buffer.from(site.picture, "base64"),
+      );
+  }
+  for (const note of trial.notes || [])
+    for (const which of ["before", "after"])
+      if (typeof note[which] === "string" && note[which].startsWith("data:")) {
+        fs.writeFileSync(
+          path.join(results, `${name}-${which}.jpg`),
+          Buffer.from(note[which].split(",")[1], "base64"),
+        );
+        note[which] = `${name}-${which}.jpg`;
+      }
+  console.log(name, trial.verdict, JSON.stringify(trial));
+}
+function report(facts, rows) {
+  fs.writeFileSync(
+    path.join(results, "results.json"),
+    JSON.stringify({ facts, rows }, null, 1),
+  );
+  const lines = [
+    `### ${facts.ref} (${facts.version}) · ${facts.windows} · ${facts.browser}`,
+    `Asked for ${facts.asked}%. Opensky sees ${facts.scale?.app * 100}%, the browser ${facts.scale?.browser * 100}%.`,
+    "",
+    "| Scenario | Result | Messages |",
+    "| --- | --- | --- |",
+  ];
+  for (const { id, name, trials } of rows) {
+    const count = (key) =>
+      Object.entries(
+        trials.reduce((sum, t) => {
+          const k = t[key] && String(t[key]);
+          if (k) sum[k] = (sum[k] || 0) + 1;
+          return sum;
+        }, {}),
+      );
+    lines.push(
+      `| ${id} · ${name} | ${count("verdict")
+        .map(([k, n]) => `${n} ${k}`)
+        .join(", ")} | ${[...count("paused"), ...count("why")]
+        .map(([k, n]) => `${n}× ${k}`)
+        .join("<br>")} |`,
+    );
+  }
+  const text = lines.join("\n") + "\n";
+  fs.writeFileSync(path.join(results, "results.md"), text);
+  if (process.env.GITHUB_STEP_SUMMARY)
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
+  console.log(text);
+}
+main().catch((e) => {
+  console.error(e);
+  try {
+    hands.screenshot(path.join(results, "crash.png"));
+  } catch {}
+  process.exit(1);
+});

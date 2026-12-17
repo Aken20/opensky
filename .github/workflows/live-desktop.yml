@@ -1,0 +1,76 @@
+# Runs the real app with real windows and real input. scripts/live/plan.json
+# says which version to test and which scenarios to run.
+name: Live desktop test
+on:
+  push:
+    branches: [test/live-desktop]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of Opensky to test instead
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.read.outputs.plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        env:
+          REF: ${{ inputs.ref }}
+        run: echo "plan=$(jq -c --arg ref "$REF" 'if $ref != "" then .refs = [$ref] else . end' scripts/live/plan.json)" >> "$GITHUB_OUTPUT"
+  live:
+    needs: plan
+    name: ${{ matrix.group.only }} · ${{ matrix.group.scale }}% · ${{ matrix.os }} · ${{ matrix.ref }}
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ${{ fromJSON(needs.plan.outputs.plan).refs }}
+        os: ${{ fromJSON(needs.plan.outputs.plan).os }}
+        group: ${{ fromJSON(needs.plan.outputs.plan).groups }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.ref }}
+          path: target
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Install the version to test
+        working-directory: target
+        shell: bash
+        run: |
+          node scripts/check-lockfile.js
+          npm ci --ignore-scripts
+          node node_modules/electron/install.js
+      - name: Use it like a person
+        shell: bash
+        env:
+          LIVE_REF: ${{ matrix.ref }}
+          ONLY: ${{ matrix.group.only }}
+          RUNS: ${{ matrix.group.runs }}
+          SCALE: ${{ matrix.group.scale }}
+        run: node scripts/live/run.js target "$ONLY" "$RUNS" "$SCALE"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: live-${{ matrix.ref }}-${{ matrix.os }}-${{ matrix.group.only }}-${{ matrix.group.scale }}
+          path: live-results
+          retention-days: 7

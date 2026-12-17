@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Live test page</title>
+  <style>
+    body {
+      margin: 0;
+      height: 100vh;
+      overflow: hidden;
+      font: 18px system-ui, sans-serif;
+      background: #fff;
+    }
+    body > * {
+      position: absolute;
+    }
+    input {
+      box-sizing: border-box;
+      width: 420px;
+      height: 44px;
+      font: inherit;
+    }
+    /* Like most sites: the box, the button and the link change when used. */
+    input {
+      border: 1px solid #999;
+      border-radius: 6px;
+      transition: box-shadow 0.15s;
+    }
+    input:focus {
+      outline: none;
+      box-shadow: 0 0 0 4px #9cf;
+    }
+    button,
+    a {
+      box-sizing: border-box;
+      width: 240px;
+      height: 64px;
+      font: inherit;
+      color: #fff;
+      background: #36c;
+      border: 0;
+      border-radius: 8px;
+    }
+    a {
+      display: grid;
+      place-items: center;
+      transition:
+        background 0.2s,
+        transform 0.2s;
+    }
+    a:hover {
+      background: #c36;
+      transform: scale(1.06);
+    }
+    #clock {
+      font: 700 72px monospace;
+    }
+  </style>
+  <form style="left: 80px; top: 200px"><input id="field" /></form>
+  <input id="other" style="left: 80px; top: 300px" />
+  <button id="button" style="left: 80px; top: 400px">Blue button</button>
+  <a id="link" href="/arrived/link" style="left: 400px; top: 400px"
+    >API platform</a
+  >
+  <canvas
+    id="counter"
+    width="240"
+    height="120"
+    style="left: 80px; top: 500px"
+  ></canvas>
+  <p id="clock" style="left: 620px; top: 480px"></p>
+  <canvas
+    id="video"
+    width="480"
+    height="270"
+    style="left: 620px; top: 180px"
+  ></canvas>
+  <script>
+    // Everything this page received, for the test to read.
+    let log = [];
+    let offset = null;
+    const $ = (id) => document.getElementById(id);
+    const look = new URLSearchParams(location.search).get("look");
+    addEventListener(
+      "mousemove",
+      (e) => (offset = [e.screenX - e.clientX, e.screenY - e.clientY]),
+    );
+    addEventListener(
+      "click",
+      (e) =>
+        log.push({ click: e.target.id || "page", x: e.clientX, y: e.clientY }),
+      true,
+    );
+    for (const id of ["field", "other"])
+      $(id).oninput = () => log.push({ input: id, value: $(id).value });
+    document.forms[0].onsubmit = (e) => {
+      e.preventDefault();
+      log.push({ sent: $("field").value });
+    };
+    // A button that draws itself again on every press, like a click counter.
+    const pen = $("counter").getContext("2d");
+    let count = 0;
+    function draw() {
+      pen.fillStyle = count % 2 ? "#283" : "#36c";
+      pen.fillRect(0, 0, 240, 120);
+      pen.fillStyle = "#fff";
+      pen.font = "32px sans-serif";
+      pen.fillText(count ? "Pressed " + count : "Press me", 46, 70);
+    }
+    $("counter").onmousedown = () => {
+      count++;
+      draw();
+    };
+    draw();
+    if (look === "clock") {
+      const tick = () =>
+        ($("clock").textContent = new Date().toLocaleTimeString());
+      tick();
+      setInterval(tick, 1000);
+    }
+    if (look === "video") {
+      const film = $("video").getContext("2d");
+      (function frame(now = 0) {
+        film.fillStyle = `hsl(${now / 20} 70% 50%)`;
+        film.fillRect(0, 0, 480, 270);
+        film.fillStyle = "#fff";
+        film.fillRect((now / 4) % 480, 90, 80, 80);
+        requestAnimationFrame(frame);
+      })();
+    }
+    function reset() {
+      log = [];
+      count = 0;
+      draw();
+      $("field").value = $("other").value = "";
+      document.activeElement.blur();
+    }
+    // Where something is, in the units Opensky gives its AI.
+    function at(id, dx = 0, dy = 0) {
+      const box = $(id).getBoundingClientRect();
+      const x = offset[0] + box.x + box.width / 2 + dx;
+      const y = offset[1] + box.y + box.height / 2 + dy;
+      return {
+        x: (x * 1000) / screen.width,
+        y: (y * 1000) / screen.height,
+        pixel: { x: x * devicePixelRatio, y: y * devicePixelRatio },
+      };
+    }
+  </script>
+</html>

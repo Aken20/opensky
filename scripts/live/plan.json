@@ -1,0 +1,5 @@
+{
+  "refs": ["v0.9.1"],
+  "os": ["windows-latest", "windows-2022"],
+  "groups": [{ "only": "A", "runs": 20, "scale": 100 }]
+}
