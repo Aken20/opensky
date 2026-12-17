@@ -323,6 +323,33 @@ module.exports = function scenarios({
     },
   });
 
+  // A note is open already, and the text belongs in a new one.
+  const secondNote = {
+    id: "F3",
+    name: "Open Notepad and type, with a note already open",
+    async run(app) {
+      await look("clock");
+      const old = await openNotepad(300, 260);
+      const box = hands.rect(old);
+      await hands.click((box.left + box.right) / 2, box.bottom - 60);
+      await until(() => hands.foreground() === old, 2000);
+      await wait(300);
+      const end = await app.ask("Write a new note about the plants", {
+        turns: [[open("notepad"), type(sentence)]],
+      });
+      const fresh = notepads().find(({ window }) => window !== old);
+      const got = fresh ? written(fresh.window) : null;
+      const elsewhere = written(old);
+      await closeNotepads();
+      return {
+        ...end,
+        got,
+        elsewhere,
+        right: got === sentence && elsewhere === "",
+      };
+    },
+  };
+
   // --- G: whose mouse is it (#168)
   const mouse = (id, name, moving) => ({
     id,
@@ -494,6 +521,7 @@ module.exports = function scenarios({
     corner,
     notepad("F1", "Open Notepad and type, one batch", false),
     notepad("F2", "Open Notepad, look, then type", true),
+    secondNote,
     mouse("G1", "Pointer left alone", false),
     mouse("G2", "Pointer moved all the time", true),
     interrupted(

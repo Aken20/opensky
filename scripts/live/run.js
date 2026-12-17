@@ -87,7 +87,7 @@ const readBar = `JSON.stringify({
 })`;
 
 class Opensky {
-  static async start(site, { asks = "matters", quiet }) {
+  static async start(site, { asks = "matters", quiet, again }) {
     const profile = temporary("live-opensky-");
     fs.writeFileSync(
       path.join(profile, "preferences.json"),
@@ -117,7 +117,21 @@ class Opensky {
     app.output = "";
     for (const stream of [app.child.stdout, app.child.stderr])
       stream.on("data", (d) => (app.output += d));
-    app.bar = await connect(9333, (t) => t.url.endsWith("/bar.html"));
+    try {
+      app.bar = await connect(9333, (t) => t.url.endsWith("/bar.html"));
+    } catch (e) {
+      // It didn't start. Say why, then try once more.
+      console.log("Opensky didn't start", {
+        code: app.child.exitCode,
+        output: app.output.slice(-3000),
+      });
+      try {
+        execFileSync("taskkill", ["/F", "/T", "/PID", String(app.child.pid)]);
+      } catch {}
+      if (again) throw e;
+      await wait(3000);
+      return Opensky.start(site, { asks, quiet, again: true });
+    }
     await wait(2500);
     app.quiet = quiet;
     app.notes = quiet ? async () => [] : await explain(9229, checkout);
