@@ -1,49 +1,76 @@
 {
-  "refs": [
-    "033b8e77ef1bb4e9e398f86a594bcea1282380dd"
-  ],
-  "os": [
-    "windows-latest",
-    "windows-2022"
-  ],
+  "refs": ["28d848633bf9d3c11238fe1f306032945521923a"],
+  "os": ["windows-latest", "windows-2022"],
   "groups": [
     {
-      "only": "F1",
+      "only": "A,N",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "B",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "C",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "D,E",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "F,G",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "H",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "A90,D",
+      "runs": 20,
+      "scale": 150
+    },
+    {
+      "only": "C",
+      "runs": 20,
+      "scale": 150
+    },
+    {
+      "only": "C,G",
+      "runs": 20,
+      "scale": 100,
+      "submit": "enter"
+    },
+    {
+      "only": "C,D",
+      "runs": 20,
+      "scale": 100,
+      "browser": "edge"
+    },
+    {
+      "only": "B3",
       "runs": 6,
       "scale": 100
     },
     {
-      "only": "F1,F2",
+      "only": "B3,B2",
       "runs": 6,
       "scale": 100
     },
     {
-      "only": "F1,F3",
+      "only": "B3,B1",
       "runs": 6,
       "scale": 100
     },
     {
-      "only": "F1,E3",
-      "runs": 6,
-      "scale": 100
-    },
-    {
-      "only": "F1,G1",
-      "runs": 6,
-      "scale": 100
-    },
-    {
-      "only": "F1,D1",
-      "runs": 6,
-      "scale": 100
-    },
-    {
-      "only": "F1,H1",
-      "runs": 6,
-      "scale": 100
-    },
-    {
-      "only": "F1,B3",
+      "only": "B3,E3",
       "runs": 6,
       "scale": 100
     }
