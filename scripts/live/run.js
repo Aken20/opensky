@@ -37,6 +37,9 @@ async function until(check, ms = 10000, step = 40) {
 
 // A normal browser with its suggestions on and nothing else changed.
 async function openBrowser(site) {
+  // Other programs that want the processor too, as on a slow computer.
+  for (let i = 0; i < Number(process.env.LIVE_BUSY || 0); i++)
+    spawn(process.execPath, ["-e", "for (;;);"], { stdio: "ignore" }).unref();
   const places = [
     "Google/Chrome/Application/chrome.exe",
     "Microsoft/Edge/Application/msedge.exe",
@@ -145,8 +148,11 @@ class Opensky {
   async putAway() {
     for (let i = 0; i < 6; i++) {
       if (this.window ? !hands.visible(this.window) : false) return;
+      const before = this.owns(hands.foreground());
       await hands.press([17, 32]);
-      await until(() => this.owns(hands.foreground()), 600);
+      // An app that is still starting answers later. Pressing again meanwhile
+      // would only undo this one.
+      await until(() => this.owns(hands.foreground()) !== before, 8000);
       if (this.owns(hands.foreground())) this.window = hands.foreground();
       await wait(250);
     }

@@ -92,7 +92,7 @@ async function explain(port, directory) {
   // Both pictures of a failed comparison.
   look(
     "controls/guard.js",
-    "({ step: step.action, before: frame, after: now })",
+    "({ step: step.action, before: frame, after: now, area: typeof area === 'undefined' ? undefined : area, seen: typeof seen === 'undefined' ? undefined : seen, aimed: this.aimed })",
     /stale\(\);/,
   );
   look("controls/guard.js", "({})", /throw Error\("Paused/);
