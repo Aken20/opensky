@@ -43,6 +43,8 @@ const korean = {
     "Opensky는 기기에서 대상을 확인합니다. 이 옵션을 켜면 화면 요청과 함께 활성 창의 컨트롤 이름과 위치도 보냅니다. 화면에 보이지 않는 개인 정보가 포함될 수 있습니다.",
   "Review this action": "작업 확인",
   "Waiting for approval": "승인 대기 중",
+  "Connection changed. Action approval was reset to {mode}. You can change it in Settings.":
+    "연결이 변경되어 작업 승인 설정이 초기화되었습니다. 현재 설정: {mode}. 설정에서 변경할 수 있습니다.",
   "Check the active app before continuing.":
     "계속하기 전에 활성 앱을 확인하세요.",
   "Allow once": "한 번 허용",
@@ -131,8 +133,8 @@ const korean = {
   "OpenAI-compatible API": "OpenAI 호환 API",
   "Base URL": "기본 URL",
   "API key (optional)": "API 키(선택 사항)",
-  "Use HTTPS or a local server. Opensky adds /chat/completions.":
-    "HTTPS 또는 로컬 서버를 사용하세요. Opensky가 /chat/completions를 덧붙입니다.",
+  "Use HTTPS or a local server. Opensky adds {path}.":
+    "HTTPS 또는 로컬 서버를 사용하세요. Opensky가 {path}를 덧붙입니다.",
   "Saving a new URL clears the previous key and turns off automatic listening.":
     "새 URL을 저장하면 이전 키가 삭제되고 자동 듣기가 꺼집니다.",
   "Save the new API URL first. You can then turn on automatic listening here.":
@@ -237,10 +239,10 @@ const korean = {
     "Codex 로그인과 ChatGPT 요금제의 사용 한도를 이용합니다. 일부 화면 이미지와 음성 클립이 ChatGPT로 전송됩니다.",
   "OpenAI bills Realtime separately from ChatGPT. While listening, audio streams to OpenAI along with selected screen images.":
     "OpenAI Realtime은 ChatGPT 구독과 별도로 과금됩니다. 듣는 동안 마이크 음성과 일부 화면 이미지가 OpenAI로 전송됩니다.",
-  "While listening, Google receives mic audio and your primary screen at up to 1 frame/sec, even during silence. Free-tier data may be used to improve Google products.":
-    "듣는 동안에는 아무 말도 하지 않아도 마이크 음성과 주 화면이 초당 최대 1프레임으로 Google에 전송됩니다. 무료 요금제의 데이터는 Google 제품 개선에 사용될 수 있습니다.",
-  "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha.":
-    "듣는 동안에는 아무 말도 하지 않아도 마이크 음성과 주 화면이 초당 최대 1프레임으로 OpenRouter와 Google에 전송됩니다. OpenRouter 키와 크레딧을 사용하며, 실시간 기능은 알파 단계입니다.",
+  "While listening, Google receives mic audio and your primary screen at up to 1 frame/sec, even during silence. Free-tier data may be used to improve Google products. Replies appear as text in the bar and aren’t read aloud.":
+    "듣는 동안에는 아무 말도 하지 않아도 마이크 음성과 주 화면이 초당 최대 1프레임으로 Google에 전송됩니다. 무료 요금제의 데이터는 Google 제품 개선에 사용될 수 있습니다. 답변은 명령 막대에 텍스트로 표시되며 음성으로 재생되지 않습니다.",
+  "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha. Replies appear as text in the bar and aren’t read aloud.":
+    "듣는 동안에는 아무 말도 하지 않아도 마이크 음성과 주 화면이 초당 최대 1프레임으로 OpenRouter와 Google에 전송됩니다. OpenRouter 키와 크레딧을 사용하며, 실시간 기능은 알파 단계입니다. 답변은 명령 막대에 텍스트로 표시되며 음성으로 재생되지 않습니다.",
   "Gemini 4 Neon Fast uses Vercel’s higher-priced Fast tier. Vercel and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.":
     "Gemini 4 Neon Fast는 요금이 더 높은 Vercel Fast 등급을 사용합니다. 요청 시 프롬프트와 화면 캡처가 Vercel과 모델 제공업체에 전송됩니다. 음성은 로컬 Whisper에서 처리합니다.",
   "DeepSeek receives prompts and screenshots on demand. Thinking is off for faster, steadier clicks. Voice uses local Whisper.":
@@ -337,6 +339,7 @@ const korean = {
   "Run command": "명령 실행",
   "End voice": "음성 종료",
   "Sharing mic + screen": "마이크 및 화면 공유 중",
+  "Starting mic…": "마이크 시작 중…",
   Listening: "듣는 중",
   Working: "작업 중",
   "Tray only": "트레이에서만 열기",
@@ -345,6 +348,10 @@ const korean = {
   "Opensky · Listening": "Opensky · 듣는 중",
   "Opensky · Working": "Opensky · 작업 중",
   "Listening…": "듣는 중…",
+  "Voice stopped. Check your microphone and try again, or type a command.":
+    "음성 입력이 중지되었습니다. 마이크를 확인하고 다시 시도하거나 명령을 입력해 주세요.",
+  "Whisper didn’t recognize a command. Try again or type it.":
+    "Whisper가 명령을 인식하지 못했습니다. 다시 말하거나 직접 입력해 주세요.",
   Done: "완료",
   "Screenshot copied": "화면 캡처를 복사했습니다",
   "Connecting to ChatGPT…": "ChatGPT 연결 중…",
@@ -359,6 +366,8 @@ const korean = {
     "Gemini Live 연결에 실패했습니다. 다시 시도하세요.",
   "{provider} timed out. Try again.":
     "{provider} 응답 시간이 초과되었습니다. 다시 시도하세요.",
+  "The response from {provider} ended early. Check your connection.":
+    "{provider} 응답이 중간에 끊겼습니다. 네트워크 연결을 확인하세요.",
   "Could not resolve {provider}. Check your network and DNS.":
     "{provider} 서버 주소를 찾을 수 없습니다. 네트워크와 DNS를 확인하세요.",
   "The {provider} connection was refused. Check your network or proxy settings.":
@@ -407,8 +416,8 @@ const simplifiedChinese = {
   "Try scroll, screenshot, open or label.":
     "请使用 scroll、screenshot、open 或 label。",
   "Paused · The target changed. Ask again.":
-    "已暂停 · 目标已改变，请重新发出命令。",
-  "Wayland · Local commands only": "Wayland · 仅限本地命令",
+    "已暂停 · 目标已改变，请重新发出指令。",
+  "Wayland · Local commands only": "Wayland · 仅限本地指令",
   "Focus a window before opening Opensky.":
     "打开 Opensky 前，请先选中目标窗口。",
   "Paused · Focus the intended window and try voice again.":
@@ -438,6 +447,8 @@ const simplifiedChinese = {
     "Opensky 会在本机核对操作目标。开启后，请求模型分析屏幕时还会发送当前窗口中的控件标签和位置。标签可能包含屏幕上看不到的私密文本。",
   "Review this action": "确认此操作",
   "Waiting for approval": "正在等待批准",
+  "Connection changed. Action approval was reset to {mode}. You can change it in Settings.":
+    "连接已更改，操作审批已恢复为“{mode}”。可在设置中重新选择。",
   "Check the active app before continuing.": "继续前请确认当前应用。",
   "Allow once": "仅允许一次",
   "Check the active app before continuing. Esc cancels.":
@@ -521,12 +532,12 @@ const simplifiedChinese = {
   "OpenAI-compatible API": "兼容 OpenAI 的 API",
   "Base URL": "基础 URL",
   "API key (optional)": "API 密钥（可选）",
-  "Use HTTPS or a local server. Opensky adds /chat/completions.":
-    "请使用 HTTPS 或本地服务器。Opensky 会自动添加 /chat/completions。",
+  "Use HTTPS or a local server. Opensky adds {path}.":
+    "请使用 HTTPS 或本地服务器。Opensky 会自动添加 {path}。",
   "Saving a new URL clears the previous key and turns off automatic listening.":
-    "保存新地址会清除原来的密钥，并关闭自动监听。",
+    "保存新地址会清除原来的密钥，并关闭自动聆听。",
   "Save the new API URL first. You can then turn on automatic listening here.":
-    "请先保存新的 API 地址，再在此开启自动监听。",
+    "请先保存新的 API 地址，再在此开启自动聆听。",
   "Leave blank if no key is required": "无需密钥时留空",
   "These steps came back as text and didn’t run. Choose a model that supports native tool calls.":
     "模型以文本形式返回了这些步骤，因此未执行。请选择原生支持工具调用的模型。",
@@ -580,7 +591,7 @@ const simplifiedChinese = {
   "Custom model ID": "自定义模型 ID",
   "Processing speed": "处理速度",
   "Faster tiers use more of your ChatGPT allowance. They also shorten the pause for direct voice input to ChatGPT.":
-    "速度越快，消耗的 ChatGPT 额度越多。直接向 ChatGPT 输入语音时，等待时间也会缩短。",
+    "速度越快，消耗的 ChatGPT 额度越多。直接对 ChatGPT 说话时，用来判断你已说完的停顿也会缩短。",
   "Check access on this device. These tests keep the screen and microphone samples on your computer.":
     "检查此设备的权限。测试采集的屏幕画面和麦克风音频只会留在本机。",
   "Desktop control": "桌面控制",
@@ -589,7 +600,7 @@ const simplifiedChinese = {
   Microphone: "麦克风",
   "Listen for spoken commands.": "接收语音指令。",
   "Check all permissions": "检查所有权限",
-  "Listen automatically on launch": "启动时自动监听",
+  "Listen automatically on launch": "启动时自动聆听",
   "Show Opensky": "显示 Opensky",
   "Custom instructions": "自定义指令",
   "How should Opensky work with you?": "希望 Opensky 如何配合你工作？",
@@ -603,10 +614,10 @@ const simplifiedChinese = {
     "说“可以”表示允许，说“取消”表示停止。",
   "Didn’t catch that. Say “OK” or “cancel”.": "没有听清。请说“可以”或“取消”。",
   "Action cancelled": "操作已取消",
-  "Ask for clicks only": "仅点击前询问",
+  "Ask for clicks only": "仅在点击前询问",
   "Never ask": "从不询问",
   "“Ask for clicks only” and “Never ask” let the model type, use keyboard shortcuts, record your screen and replace your clipboard without asking. “Never ask” also allows clicks. Numbered selections always require approval.":
-    "选择“仅点击前询问”或“从不询问”后，模型可以直接输入文字、使用键盘快捷键、录制屏幕和覆盖剪贴板内容。“从不询问”还允许直接点击。按编号选择时始终需要确认。",
+    "选择“仅在点击前询问”或“从不询问”后，模型可以直接输入文字、使用键盘快捷键、录制屏幕和覆盖剪贴板内容。“从不询问”还允许直接点击。按编号选择时始终需要确认。",
   "While working, Opensky moves to the tray. Use the shortcut to bring it back, or choose Stop from the tray.":
     "执行任务时，Opensky 会移到系统托盘。按快捷键可再次显示，或在托盘中选择“停止”。",
   "Local commands & shortcuts": "本地指令与快捷键",
@@ -618,11 +629,11 @@ const simplifiedChinese = {
   "Uses your Codex sign-in and ChatGPT plan limits. Selected screen images and voice clips go to ChatGPT.":
     "使用你的 Codex 登录信息，受 ChatGPT 套餐额度限制。选取的屏幕画面和语音片段会发送给 ChatGPT。",
   "OpenAI bills Realtime separately from ChatGPT. While listening, audio streams to OpenAI along with selected screen images.":
-    "OpenAI 对 Realtime 单独计费，费用不含在 ChatGPT 套餐内。监听期间，音频会实时传输给 OpenAI，同时发送选取的屏幕画面。",
-  "While listening, Google receives mic audio and your primary screen at up to 1 frame/sec, even during silence. Free-tier data may be used to improve Google products.":
-    "监听期间，即使你没有说话，Google 也会接收麦克风音频和主屏幕画面（每秒最多 1 帧）。免费方案的数据可能用于改进 Google 产品。",
-  "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha.":
-    "监听期间，即使你没有说话，OpenRouter 和 Google 也会接收麦克风音频和主屏幕画面（每秒最多 1 帧）。使用你的 OpenRouter 密钥和额度。Realtime 仍处于 Alpha 测试阶段。",
+    "OpenAI 对 Realtime 单独计费，费用不含在 ChatGPT 套餐内。聆听期间，音频会实时传输给 OpenAI，同时发送选取的屏幕画面。",
+  "While listening, Google receives mic audio and your primary screen at up to 1 frame/sec, even during silence. Free-tier data may be used to improve Google products. Replies appear as text in the bar and aren’t read aloud.":
+    "聆听期间，即使你没有说话，Google 也会接收麦克风音频和主屏幕画面（每秒最多 1 帧）。免费方案的数据可能用于改进 Google 产品。回复以文字显示在指令栏中，Opensky 不会朗读。",
+  "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha. Replies appear as text in the bar and aren’t read aloud.":
+    "聆听期间，即使你没有说话，OpenRouter 和 Google 也会接收麦克风音频和主屏幕画面（每秒最多 1 帧）。使用你的 OpenRouter 密钥和额度。Realtime 仍处于 Alpha 测试阶段。回复以文字显示在指令栏中，Opensky 不会朗读。",
   "Gemini 4 Neon Fast uses Vercel’s higher-priced Fast tier. Vercel and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.":
     "Gemini 4 Neon Fast 使用 Vercel 收费较高的 Fast 档位。提示词和截图会按需发送给 Vercel 和模型提供商。语音由本地 Whisper 处理。",
   "DeepSeek receives prompts and screenshots on demand. Thinking is off for faster, steadier clicks. Voice uses local Whisper.":
@@ -634,9 +645,9 @@ const simplifiedChinese = {
   "Load a vision model in MonstarX Studio, then refresh. Whisper handles spoken commands locally. No API key needed.":
     "请在 MonstarX Studio 中加载视觉模型，然后刷新。Whisper 在本机处理语音指令。无需 API 密钥。",
   "While listening, MiniCPM receives your mic and a screen image every second, even in silence. It writes temporary files on this computer. Replies are read-only. Type built-in commands to act.":
-    "监听期间，即使你没有说话，MiniCPM 也会接收麦克风音频和每秒一帧的屏幕画面，并在本机写入临时文件。回复仅供阅读。要执行操作，请输入内置指令。",
+    "聆听期间，即使你没有说话，MiniCPM 也会接收麦克风音频和每秒一帧的屏幕画面，并在本机写入临时文件。回复仅供阅读。要执行操作，请输入内置指令。",
   "Automatic model": "自动选择模型",
-  "Start listening": "开始监听",
+  "Start listening": "开始聆听",
   "Save changes": "保存更改",
   "Use text only": "仅使用文字",
   Cancel: "取消",
@@ -649,7 +660,7 @@ const simplifiedChinese = {
   "Starts the microphone on launch. Whisper transcribes speech locally. Your selected vision model gets text and screen images as needed.":
     "启动时开启麦克风。Whisper 在本机将语音转为文字。文字和屏幕画面会按需发送给所选的视觉模型。",
   "Opening Opensky will stream your mic and primary screen to {provider} until you stop. API charges may apply.":
-    "打开 Opensky 后，麦克风音频和主屏幕画面会实时传输给 {provider}，直到你停止监听。可能会产生 API 费用。",
+    "打开 Opensky 后，麦克风音频和主屏幕画面会实时传输给 {provider}，直到你停止聆听。可能会产生 API 费用。",
   "OpenRouter and Google": "OpenRouter 和 Google",
   "Starts streaming microphone audio to OpenAI when Opensky opens.":
     "打开 Opensky 时，麦克风音频就会开始实时传输给 OpenAI。",
@@ -714,14 +725,19 @@ const simplifiedChinese = {
   "Run command": "执行指令",
   "End voice": "结束语音",
   "Sharing mic + screen": "正在共享麦克风和屏幕",
-  Listening: "正在监听",
+  "Starting mic…": "正在启动麦克风…",
+  Listening: "正在聆听",
   Working: "正在处理",
   "Tray only": "仅通过托盘打开",
   "Quit Opensky": "退出 Opensky",
   "Opensky · Sharing screen and microphone": "Opensky · 正在共享屏幕和麦克风",
-  "Opensky · Listening": "Opensky · 正在监听",
+  "Opensky · Listening": "Opensky · 正在聆听",
   "Opensky · Working": "Opensky · 正在处理",
-  "Listening…": "正在监听…",
+  "Listening…": "正在聆听…",
+  "Voice stopped. Check your microphone and try again, or type a command.":
+    "语音输入已停止。请检查麦克风后重试，或输入指令。",
+  "Whisper didn’t recognize a command. Try again or type it.":
+    "Whisper 未能识别指令。请再说一次或输入指令。",
   Done: "已完成",
   "Screenshot copied": "已复制截图",
   "Connecting to ChatGPT…": "正在连接 ChatGPT…",
@@ -735,6 +751,8 @@ const simplifiedChinese = {
   "Gemini Live connection failed. Try again.":
     "连接 Gemini Live 失败。请重试。",
   "{provider} timed out. Try again.": "{provider} 响应超时。请重试。",
+  "The response from {provider} ended early. Check your connection.":
+    "{provider} 的回复中断了。请检查网络连接。",
   "Could not resolve {provider}. Check your network and DNS.":
     "无法解析 {provider} 的服务器地址。请检查网络和 DNS。",
   "The {provider} connection was refused. Check your network or proxy settings.":
@@ -779,7 +797,7 @@ const simplifiedChinese = {
   "This Studio model can’t see the screen. For Qwen4, choose 10 GB Memory Saver or turn it off.":
     "此 Studio 模型无法查看屏幕。使用 Qwen4 时，请将 Memory Saver 设为 10 GB 或将其关闭。",
   "Looking…": "正在查找…",
-  "Paused · Esc again to close": "已暂停 · 再按一次 Esc 关闭",
+  "Paused · Esc again to close": "已暂停 · 再按一次 Esc 隐藏指令栏",
   "Paused · You took control": "已暂停 · 你已接管操作",
   "click…": "正在单击…",
   "right click…": "正在右键单击…",
@@ -870,7 +888,7 @@ const simplifiedChinese = {
     "要使用语音和屏幕功能，请在设置中添加 OpenAI API 密钥。",
   "Saved {file}": "已保存至 {file}",
   "Local Whisper took more than {seconds} seconds. Try a shorter command or a smaller Whisper model.":
-    "本地 Whisper 超过 {seconds} 秒未完成识别。请缩短命令或换用更小的 Whisper 模型。",
+    "本地 Whisper 超过 {seconds} 秒未完成识别。请缩短指令或换用更小的 Whisper 模型。",
   "The local model took more than {seconds} seconds to reply. Try a smaller model or a shorter request.":
     "本地模型超过 {seconds} 秒未回复。请换用更小的模型或缩短请求。",
 };
@@ -917,6 +935,8 @@ const traditionalChinese = {
     "Opensky 會在本機核對操作目標。開啟後，要求模型分析螢幕時也會傳送目前視窗中的控制項標籤和位置。標籤可能包含螢幕上看不到的私人文字。",
   "Review this action": "確認此操作",
   "Waiting for approval": "正在等候核准",
+  "Connection changed. Action approval was reset to {mode}. You can change it in Settings.":
+    "連線已變更，操作核准已恢復為「{mode}」。可在設定中重新選擇。",
   "Check the active app before continuing.": "繼續前請確認目前的應用程式。",
   "Allow once": "僅允許一次",
   "Check the active app before continuing. Esc cancels.":
@@ -1000,8 +1020,8 @@ const traditionalChinese = {
   "OpenAI-compatible API": "相容於 OpenAI 的 API",
   "Base URL": "基底網址",
   "API key (optional)": "API 金鑰（選填）",
-  "Use HTTPS or a local server. Opensky adds /chat/completions.":
-    "請使用 HTTPS 或本機伺服器。Opensky 會自動加上 /chat/completions。",
+  "Use HTTPS or a local server. Opensky adds {path}.":
+    "請使用 HTTPS 或本機伺服器。Opensky 會自動加上 {path}。",
   "Saving a new URL clears the previous key and turns off automatic listening.":
     "儲存新網址會清除原本的金鑰，並關閉自動聆聽。",
   "Save the new API URL first. You can then turn on automatic listening here.":
@@ -1059,7 +1079,7 @@ const traditionalChinese = {
   "Custom model ID": "自訂模型 ID",
   "Processing speed": "處理速度",
   "Faster tiers use more of your ChatGPT allowance. They also shorten the pause for direct voice input to ChatGPT.":
-    "速度越快，消耗的 ChatGPT 額度越多。直接向 ChatGPT 輸入語音時，等待時間也會縮短。",
+    "速度越快，消耗的 ChatGPT 額度越多。直接對 ChatGPT 說話時，用來判斷你已說完的停頓也會縮短。",
   "Check access on this device. These tests keep the screen and microphone samples on your computer.":
     "檢查此裝置的權限。測試擷取的螢幕畫面和麥克風音訊只會留在本機。",
   "Desktop control": "桌面控制",
@@ -1084,10 +1104,10 @@ const traditionalChinese = {
   "Didn’t catch that. Say “OK” or “cancel”.":
     "沒有聽清楚。請說「可以」或「取消」。",
   "Action cancelled": "操作已取消",
-  "Ask for clicks only": "僅點擊前詢問",
+  "Ask for clicks only": "僅在點擊前詢問",
   "Never ask": "從不詢問",
   "“Ask for clicks only” and “Never ask” let the model type, use keyboard shortcuts, record your screen and replace your clipboard without asking. “Never ask” also allows clicks. Numbered selections always require approval.":
-    "選擇「僅點擊前詢問」或「從不詢問」後，模型可以直接輸入文字、使用鍵盤快速鍵、錄製螢幕和覆寫剪貼簿內容。「從不詢問」還允許直接點擊。以編號選取時一律需要確認。",
+    "選擇「僅在點擊前詢問」或「從不詢問」後，模型可以直接輸入文字、使用鍵盤快速鍵、錄製螢幕和覆寫剪貼簿內容。「從不詢問」還允許直接點擊。以編號選取時一律需要確認。",
   "While working, Opensky moves to the tray. Use the shortcut to bring it back, or choose Stop from the tray.":
     "執行任務時，Opensky 會移至系統匣。按快速鍵可再次顯示，或在系統匣選擇「停止」。",
   "Local commands & shortcuts": "本機指令與快速鍵",
@@ -1100,10 +1120,10 @@ const traditionalChinese = {
     "使用你的 Codex 登入資訊，受 ChatGPT 方案用量限制。選取的螢幕畫面和語音片段會傳送給 ChatGPT。",
   "OpenAI bills Realtime separately from ChatGPT. While listening, audio streams to OpenAI along with selected screen images.":
     "OpenAI 會對 Realtime 另行計費，費用未包含在 ChatGPT 方案內。聆聽期間，音訊會即時傳送給 OpenAI，並一併傳送選取的螢幕畫面。",
-  "While listening, Google receives mic audio and your primary screen at up to 1 frame/sec, even during silence. Free-tier data may be used to improve Google products.":
-    "聆聽期間，即使你沒有說話，Google 也會收到麥克風音訊和主螢幕畫面（每秒最多 1 張）。免費方案的資料可能用於改善 Google 產品。",
-  "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha.":
-    "聆聽期間，即使你沒有說話，OpenRouter 和 Google 也會收到麥克風音訊和主螢幕畫面（每秒最多 1 張）。使用你的 OpenRouter 金鑰和額度。Realtime 仍處於 Alpha 測試階段。",
+  "While listening, Google receives mic audio and your primary screen at up to 1 frame/sec, even during silence. Free-tier data may be used to improve Google products. Replies appear as text in the bar and aren’t read aloud.":
+    "聆聽期間，即使你沒有說話，Google 也會收到麥克風音訊和主螢幕畫面（每秒最多 1 張）。免費方案的資料可能用於改善 Google 產品。回覆會以文字顯示在指令列中，Opensky 不會朗讀。",
+  "While listening, OpenRouter and Google receive mic audio and your primary screen at up to 1 frame/sec, even during silence. Uses your OpenRouter key and credits. Realtime is in alpha. Replies appear as text in the bar and aren’t read aloud.":
+    "聆聽期間，即使你沒有說話，OpenRouter 和 Google 也會收到麥克風音訊和主螢幕畫面（每秒最多 1 張）。使用你的 OpenRouter 金鑰和額度。Realtime 仍處於 Alpha 測試階段。回覆會以文字顯示在指令列中，Opensky 不會朗讀。",
   "Gemini 4 Neon Fast uses Vercel’s higher-priced Fast tier. Vercel and the model provider receive prompts and screenshots on demand. Voice uses local Whisper.":
     "Gemini 4 Neon Fast 使用 Vercel 費用較高的 Fast 方案。提示詞和螢幕截圖會視需要傳送給 Vercel 和模型供應商。語音由本機 Whisper 處理。",
   "DeepSeek receives prompts and screenshots on demand. Thinking is off for faster, steadier clicks. Voice uses local Whisper.":
@@ -1195,6 +1215,7 @@ const traditionalChinese = {
   "Run command": "執行指令",
   "End voice": "結束語音",
   "Sharing mic + screen": "正在分享麥克風與螢幕",
+  "Starting mic…": "正在啟動麥克風…",
   Listening: "正在聆聽",
   Working: "正在處理",
   "Tray only": "僅從系統匣開啟",
@@ -1203,6 +1224,10 @@ const traditionalChinese = {
   "Opensky · Listening": "Opensky · 正在聆聽",
   "Opensky · Working": "Opensky · 正在處理",
   "Listening…": "正在聆聽…",
+  "Voice stopped. Check your microphone and try again, or type a command.":
+    "語音輸入已停止。請檢查麥克風後再試一次，或輸入指令。",
+  "Whisper didn’t recognize a command. Try again or type it.":
+    "Whisper 無法辨識指令。請再說一次或輸入指令。",
   Done: "已完成",
   "Screenshot copied": "已複製螢幕截圖",
   "Connecting to ChatGPT…": "正在連線至 ChatGPT…",
@@ -1216,6 +1241,8 @@ const traditionalChinese = {
   "Gemini Live connection failed. Try again.":
     "連線至 Gemini Live 失敗。請重試。",
   "{provider} timed out. Try again.": "{provider} 回應逾時。請重試。",
+  "The response from {provider} ended early. Check your connection.":
+    "{provider} 的回覆中斷了。請檢查網路連線。",
   "Could not resolve {provider}. Check your network and DNS.":
     "無法解析 {provider} 的伺服器位址。請檢查網路和 DNS。",
   "The {provider} connection was refused. Check your network or proxy settings.":
@@ -1260,7 +1287,7 @@ const traditionalChinese = {
   "This Studio model can’t see the screen. For Qwen4, choose 10 GB Memory Saver or turn it off.":
     "此 Studio 模型無法檢視螢幕。使用 Qwen4 時，請將 Memory Saver 設為 10 GB 或將其關閉。",
   "Looking…": "正在尋找…",
-  "Paused · Esc again to close": "已暫停 · 再按一次 Esc 關閉",
+  "Paused · Esc again to close": "已暫停 · 再按一次 Esc 隱藏指令列",
   "Paused · You took control": "已暫停 · 你已接手操作",
   "click…": "正在點按…",
   "right click…": "正在按滑鼠右鍵…",

@@ -8,6 +8,7 @@
   "main": "app/main.js",
   "scripts": {
     "start": "node scripts/start.js",
+    "cli": "node bin/opensky-cli.js",
     "test": "node --test",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",

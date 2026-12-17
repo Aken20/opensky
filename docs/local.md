@@ -59,6 +59,10 @@ Allow microphone access and try “scroll down” in a test window. With Ollama 
 
 Whisper can mishear you. A spoken command can click or type as soon as it’s recognized. Stay at the keyboard and use **Stop** to end listening.
 
+**If voice seems stuck**, press **Stop** and type `label Hello`. If the label appears, check **Whisper ready** and try speaking again. In source builds after 0.8.0, the bar shows **Starting mic…** until the first audio arrives. Check for a microphone permission prompt if it stays there.
+
+If the microphone disconnects or stops delivering audio for five seconds, Opensky ends the session and releases screen sharing. A quiet room is fine. If Whisper receives audio but can’t recognize a command, Opensky keeps listening and lets you try again or type it.
+
 If starting voice fails, the bar distinguishes an unreachable Whisper server, a timeout and a service that did not report ready. The `127.0.0.1` address is on your computer, not a download link. Choose **Local setup guide** for installation instructions or **Refresh** to check only Whisper’s `/health` endpoint. Refresh does not start listening or capture your screen. When Whisper is ready, press the microphone to start, or keep typing.
 
 On Windows, if the bar keeps focus when voice starts, Opensky briefly hides it and shows it again without activating it. If Opensky cannot confirm that focus returned to the intended window, it pauses before opening the microphone. Select the target window and try again. Returning to the bar during a command still pauses it.

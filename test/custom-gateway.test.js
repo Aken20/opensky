@@ -29,6 +29,20 @@ const save = (config, changes = {}, env = {}) =>
   );
 const key = (config, env = {}) => readKey("custom", config, storage, env);
 
+test("Azure OpenAI resource roots use v1 without changing explicit gateway paths", () => {
+  const azure = "https://example.openai.azure.com";
+  for (const [baseUrl, expected] of [
+    [azure + "/", azure + "/openai/v1"],
+    [azure + "/openai/v1/chat/completions", azure + "/openai/v1"],
+    [azure + "/team/v1", azure + "/team/v1"],
+    [azure + ".example.org", azure + ".example.org"],
+    ["https://gateway.example.com", "https://gateway.example.com"],
+  ]) {
+    const client = new CustomGateway("", { baseUrl });
+    assert.equal(client.endpoint, expected + "/chat/completions");
+  }
+});
+
 test("custom API roots accept HTTPS and loopback HTTP, never URL credentials or queries", () => {
   for (const base of [
     root,

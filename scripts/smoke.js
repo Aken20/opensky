@@ -460,6 +460,10 @@ app
           '!$("autoListen").checked && $("notice").textContent.includes("silence")',
         ),
       );
+      assert.match(
+        await run('$("notice").textContent'),
+        /text in the bar and aren’t read aloud/,
+      );
       await run('$("settings").requestSubmit()');
       await check(`$("setupError").textContent.includes("${label} API key")`);
     }
@@ -1101,6 +1105,30 @@ app
     await check('voice && stream && context?.state==="running"');
     await run('$("stop").click()');
     await check("!voice && !stream && !context");
+    // Losing the microphone must also end sharing and leave typing usable.
+    await run("beginVoice()");
+    await run(`(async () => {
+      const canvas = document.createElement("canvas");
+      const screen = canvas.captureStream(1);
+      const original = navigator.mediaDevices.getDisplayMedia;
+      try {
+        navigator.mediaDevices.getDisplayMedia = async () => screen;
+        window.sharedTrack = screen.getVideoTracks()[0];
+        canvas.getContext("2d").fillRect(0, 0, 10, 10);
+        await capture();
+      } finally {
+        navigator.mediaDevices.getDisplayMedia = original;
+      }
+    })()`);
+    await check('voice && display && window.sharedTrack.readyState==="live"');
+    await run('stream.getAudioTracks()[0].dispatchEvent(new Event("ended"))');
+    await check(
+      '!voice && !stream && !context && !display && window.sharedTrack.readyState==="ended" && !$("response").hidden && $("answer").textContent.includes("Check your microphone")',
+    );
+    await send("label Hello");
+    await waitForLabel("Hello");
+    await check('!voice && !busy && $("answer").textContent==="Done"');
+    console.log("Lost microphone ends sharing and leaves typing available");
     // Exercise both Live sample rates through the actual renderer worklet.
     for (const [provider, sampleRate] of [
       ["gemini", 16000],

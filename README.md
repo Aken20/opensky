@@ -259,6 +259,7 @@ Open **Settings → Connection → Help me choose** for a recommendation. [Compa
 - **Gemini Live.** Use the mic to start sharing. **Stop** ends both streams. In text-only mode, Opensky sends images on demand. Replies appear as text in the bar.
 - **OpenAI Realtime.** Try [GPT-Realtime-2.1 mini](https://developers.openai.com/api/docs/models/gpt-realtime-2.1-mini) for short commands. Opensky uploads a screenshot when you start speaking and sends a fresh one if the screen has changed by the time you pause. Select a model or enter its ID. A saved choice overrides `OPENSKY_MODEL`.
 - **OpenAI-compatible API.** Open [Settings → Connection](docs/screenshots/custom.png) and enter the model ID your gateway uses. With `https://gateway.example.com/v1` as the base URL, Opensky sends requests to `/v1/chat/completions`. For a server on this computer, you can use an address like `http://127.0.0.1:8080/v1`. Leave the key blank for a server that accepts anonymous requests. For voice, start [local Whisper](docs/local.md#add-voice-with-whisper) and click **Refresh**. [What the server receives and how to set an environment key](SECURITY.md#custom-gateways).
+  For Azure OpenAI, enter `https://<resource>.openai.azure.com` and use the deployment name as the model ID. Opensky adds `/openai/v1/chat/completions` to a bare resource URL. An explicit `/openai/v1` base also works.
 - **Vercel AI Gateway.** In **Settings → Connection**, choose **Vercel AI Gateway**, paste your gateway key and [pick a model](docs/screenshots/vercel.png). The default is [Gemini 4 Neon Fast](https://vercel.com/ai-gateway/models/google/gemini-4-neon-fast). It uses a higher-priced tier. For continuous voice and video, use **Gemini Live · Google AI Studio** with a Google key. The list shows models that advertise image input and tool calls. You can also enter a custom `provider/model` ID. For voice, start [Whisper](docs/local.md#add-voice-with-whisper) and click **Refresh**. Audio stays on your computer. Vercel and the model provider receive the transcript and screen images when you need the model.
 - **DeepSeek.** Choose **DeepSeek API** and paste your key. The list shows DeepSeek models that accept images. The default is `deepseek-flash`. Opensky turns thinking off so actions start sooner. For voice, start [Whisper](docs/local.md#add-voice-with-whisper) and click **Refresh**. Audio stays on your computer. DeepSeek receives the transcript and screen images when you need the model.
 - **TrustedRouter.** Choose **TrustedRouter API** and paste your key. The catalog shows models that advertise image input and tool calls. You can also enter a custom model ID. For voice, start local Whisper and click **Refresh**. [What the provider receives](SECURITY.md#what-leaves-your-computer).
@@ -316,6 +317,12 @@ Yes. Type [built-in commands](docs/commands.md) with no account, [run a model lo
 
 Yes. Download a local vision model and Whisper first. Keep the servers on your computer and disable cloud features in Ollama. With that setup, you can disconnect from the internet and ask Opensky to scroll, find a button or explain a screenshot. [Set up offline voice control](docs/local.md).
 
+### Why do I need Whisper if my custom model accepts audio?
+
+With **OpenAI-compatible API**, you can type without Whisper. For voice, Opensky uses [local Whisper](docs/local.md#add-voice-with-whisper) to transcribe speech even when your model accepts audio. The recording stays on your computer.
+
+If the transcript matches a built-in command like `scroll down`, Opensky runs it locally. For requests that need the model, Opensky sends the transcript and any required screenshots to your gateway. [What leaves your computer?](SECURITY.md#what-leaves-your-computer)
+
 ### Why does my custom gateway show JSON instead of taking an action?
 
 If the bar shows `{"steps": ...}` or `</tool_call>`, the model may have written an action as plain text. Opensky displays text in `message.content` and only considers actions sent through `message.tool_calls`. In **Settings → Connection**, choose a model that supports both images and native tool calls. If you run the gateway, check that it forwards tool calls in the Chat Completions response.
@@ -343,6 +350,7 @@ npm start
 | `npm run test:scroll` | Time a spoken scroll in an isolated window with [local Whisper](docs/fast-voice.md#run-the-test). |
 | `npm run test:gemini` | Time a [Gemini Live request](docs/latency.md#run-it-yourself) with a simulated desktop. API charges may apply. |
 | `npm run smoke` | Launch an isolated graphical test with synthetic screen data. |
+| `npm run cli -- "request"` | Run a text request from the [command line](docs/cli.md) without the app window. |
 | `npm run pack` | Build and inspect an unpacked app for this OS. |
 | `npm run dist` | Build installers and archives for your platform. |
 | `npm run test:local -- ollama` | [Test a local model](docs/latency.md#local-models) on the sample screenshots. |

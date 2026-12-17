@@ -19,6 +19,7 @@ class WhisperUnavailable extends Error {
     this.text = text;
   }
 }
+const probeTimeout = 3000;
 async function get(service, path, request = fetch, signal, data) {
   const url = endpoint(service) + path;
   const res = await request(url, {
@@ -31,7 +32,7 @@ async function get(service, path, request = fetch, signal, data) {
       : {}),
     redirect: "error",
     signal: AbortSignal.any([
-      AbortSignal.timeout(3000),
+      AbortSignal.timeout(probeTimeout),
       ...(signal ? [signal] : []),
     ]),
   });
@@ -131,13 +132,22 @@ async function localSetup(request = fetch) {
       ...preferred.filter((id) => ollama.models.includes(id)),
       ...ollama.models,
     ]),
-  ].slice(0, 4);
-  const checked = await Promise.allSettled(
-    tags.map((id) => verifyOllama(id, request)),
-  );
+  ];
+  // Keep the original concurrency and time budget across all batches.
+  const deadline = AbortSignal.timeout(probeTimeout);
+  const batchSize = 4;
+  let model;
+  for (let i = 0; i < tags.length && !deadline.aborted; i += batchSize) {
+    const batch = tags.slice(i, i + batchSize);
+    const checked = await Promise.allSettled(
+      batch.map((id) => verifyOllama(id, request, deadline)),
+    );
+    model = batch.find((_, i) => checked[i].status === "fulfilled");
+    if (model) break;
+  }
   return {
     speech,
-    ollama: tags.find((_, i) => checked[i].status === "fulfilled") || "",
+    ollama: model || "",
     studio: studio.models[0] || "",
   };
 }

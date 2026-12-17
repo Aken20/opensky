@@ -29,4 +29,12 @@ function normalizeBaseUrl(value) {
   return url.origin + path;
 }
 
-if (typeof module !== "undefined") module.exports = { normalizeBaseUrl };
+// Keep the configured root unchanged for credential binding.
+function chatCompletionsPath(root) {
+  return /^https:\/\/[a-z0-9-]+\.openai\.azure\.com$/.test(root)
+    ? "/openai/v1/chat/completions"
+    : "/chat/completions";
+}
+
+if (typeof module !== "undefined")
+  module.exports = { normalizeBaseUrl, chatCompletionsPath };

@@ -18,6 +18,10 @@ function run(file, args, stdin, signal) {
         signal,
       },
       (error, out) => {
+        // execFile reports an abort before the helper exits. Its key events
+        // must finish before the caller can safely release a partial chord.
+        if (signal?.aborted && error?.code === "ABORT_ERR")
+          return child.once("close", () => reject(signal.reason));
         if (signal?.aborted) return reject(signal.reason);
         if (error)
           return reject(
@@ -141,6 +145,24 @@ function linux(env = process.env, exec = run) {
     wayland: waylandCommands(env, exec),
     launch,
     typing: () => false,
+    // Ask X for the actual input focus. A window manager's active window
+    // can lag behind it, and the focused child may have no WM_CLASS.
+    keyboardTarget:
+      env.WAYLAND_DISPLAY || hypr
+        ? undefined
+        : async (signal) => {
+            const id = (
+              await exec("xdotool", ["getwindowfocus", "-f"], undefined, signal)
+            )
+              .toString()
+              .trim();
+            // X11 reserves None (0) and PointerRoot (1) for non-window focus.
+            return /^[1-9]\d{0,9}$/.test(id) &&
+              Number(id) > 1 &&
+              Number(id) <= 0xffffffff
+              ? id
+              : null;
+          },
     async release() {
       if (hypr) await dispatch("hl.dsp.focus({ last = true })");
     },
@@ -205,8 +227,9 @@ function linux(env = process.env, exec = run) {
           dy > 0 ? "5" : "4",
         ]);
     },
-    async press(value) {
+    async press(value, signal) {
       supported();
+      signal?.throwIfAborted();
       const { mods, key } = chord(value);
       if (hypr) {
         const wtypeMods = mods.map((m) => (m === "super" ? "logo" : m));
@@ -216,12 +239,22 @@ function linux(env = process.env, exec = run) {
           key,
           ...wtypeMods.reverse().flatMap((m) => ["-m", m]),
         ]);
-      } else
-        await exec("xdotool", [
-          "key",
-          "--clearmodifiers",
-          [...mods, key].join("+"),
-        ]);
+        return;
+      }
+      try {
+        await exec(
+          "xdotool",
+          ["key", "--clearmodifiers", [...mods, key].join("+")],
+          undefined,
+          signal,
+        );
+      } catch (error) {
+        // Stop can land between key down and key up. Only release keys in
+        // this shortcut, in reverse order, without the cancelled signal.
+        if (signal?.aborted)
+          await exec("xdotool", ["keyup", key, ...mods.reverse()]);
+        throw error;
+      }
     },
     async window(action) {
       supported();
@@ -237,10 +270,16 @@ function linux(env = process.env, exec = run) {
             ])),
       ]);
     },
-    async type(text) {
+    async type(text, signal) {
       supported();
-      if (hypr) await exec("wtype", ["-"], text);
-      else await exec("xdotool", ["type", "--delay", "0", "--file", "-"], text);
+      if (hypr) await exec("wtype", ["-"], text, signal);
+      else
+        await exec(
+          "xdotool",
+          ["type", "--delay", "0", "--file", "-"],
+          text,
+          signal,
+        );
     },
   };
 }
