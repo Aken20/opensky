@@ -1,5 +1,5 @@
 {
-  "refs": ["v0.9.1"],
+  "refs": ["fix/false-pauses"],
   "os": ["windows-latest", "windows-2022"],
   "groups": [
     {
