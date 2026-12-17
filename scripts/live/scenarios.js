@@ -385,8 +385,10 @@ module.exports = function scenarios({
     approve("B1", "Click approved with Allow", async (app) => {
       const { allow, where } = await question(app);
       const under = hands.windowAt(allow.x, allow.y);
+      const own = hands.own(app.child.pid);
       await hands.click(allow.x, allow.y);
-      return { allow, where, under, pointer: hands.pointer() };
+      await wait(100);
+      return { allow, where, under, own, later: hands.own(app.child.pid) };
     }),
     approve("B2", "Click approved with Ctrl+Shift+Enter", async (app) => {
       await question(app);
