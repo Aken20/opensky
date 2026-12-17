@@ -48,6 +48,8 @@ module.exports = function scenarios({
   }
   async function fresh() {
     await focusPage();
+    // This click can reach the page late. It isn't Opensky's.
+    await until(() => page.read(`log.some((e) => e.click === "page")`), 1000);
     await page.read("reset()");
     await wait(250);
   }
@@ -132,6 +134,8 @@ module.exports = function scenarios({
     async run(app) {
       await fresh();
       await page.read(`document.getElementById("field").focus()`);
+      // The ring around it fades in first. Nobody asks that fast.
+      await wait(400);
       let moment;
       const end = await app.ask("Write the note here", {
         turns: [[type(sentence)]],
