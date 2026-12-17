@@ -1,5 +1,26 @@
 {
   "refs": ["v0.9.1"],
   "os": ["windows-latest", "windows-2022"],
-  "groups": [{ "only": "A", "runs": 20, "scale": 100 }]
+  "groups": [
+    {
+      "only": "A90,B",
+      "runs": 2,
+      "scale": 100
+    },
+    {
+      "only": "C,D",
+      "runs": 2,
+      "scale": 150
+    },
+    {
+      "only": "E,F",
+      "runs": 2,
+      "scale": 100
+    },
+    {
+      "only": "G,H",
+      "runs": 2,
+      "scale": 100
+    }
+  ]
 }

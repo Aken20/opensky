@@ -1,36 +1,417 @@
 // Each scenario is one thing people reported, done the way they did it.
 // `run` returns what Opensky said, plus `right` when the window got exactly
 // what was asked. For `must: "stop"`, `leaked` means input got through.
+const { spawn, execFileSync } = require("node:child_process");
+const { performance } = require("node:perf_hooks");
+
 const sentence = "Please water the plants today";
 
-module.exports = function scenarios({ site, browser, page, hands, until, wait }) {
-  const log = () => page.read("log");
-  const at = (id, dx, dy) => page.read(`at("${id}", ${dx || 0}, ${dy || 0})`);
-  async function fresh() {
-    await page.read("reset()");
-    if (hands.foreground() !== browser.window) await focusPage();
-    await page.read("reset()");
-    await wait(250);
-  }
-  async function focusPage() {
-    const box = hands.rect(browser.window);
-    await hands.click(box.left + 30, box.bottom - 60);
-    await until(() => hands.foreground() === browser.window, 2000);
-  }
+module.exports = function scenarios({
+  site,
+  browser,
+  page,
+  hands,
+  until,
+  wait,
+}) {
+  // What the pretend AI can answer with.
   const click = (p) => ({ action: "click", x: p.x, y: p.y, effect: "none" });
   const type = (text) => ({ action: "type", text, effect: "none" });
   const press = (text) => ({ action: "press", text, effect: "none" });
+  const open = (text) => ({ action: "open", text, effect: "none" });
 
-  // A: a built-in command that never reaches an AI.
+  const log = () => page.read("log");
+  const at = (id, dx = 0, dy = 0) => page.read(`at("${id}", ${dx}, ${dy})`);
+  const value = (id) => page.read(`document.getElementById("${id}").value`);
+
+  // A person clicks an empty part of the page, so the browser is in front.
+  async function focusPage() {
+    const box = hands.rect(browser.window);
+    await hands.click(box.left + 30, box.bottom - 60);
+    if (!(await until(() => hands.foreground() === browser.window, 2000)))
+      throw Error("The browser didn't come to the front");
+  }
+  async function look(name) {
+    await page.call("Page.navigate", { url: site.url + "/?look=" + name });
+    const loaded = await until(() =>
+      page
+        .read(`document.readyState === "complete" && look === "${name}"`)
+        .catch(() => false),
+    );
+    if (!loaded) throw Error("The page didn't load");
+    await focusPage();
+    if (!(await until(() => page.read("!!offset"), 2000)))
+      throw Error("The page didn't see the pointer");
+  }
+  async function fresh() {
+    await focusPage();
+    await page.read("reset()");
+    await wait(250);
+  }
+
+  // Notepad, or whatever else needs a window of its own.
+  const notepads = () =>
+    hands.windowsOpen().filter((w) => w.class === "Notepad");
+  const closeNotepads = async () => {
+    try {
+      execFileSync("taskkill", ["/F", "/IM", "notepad.exe"], {
+        stdio: "ignore",
+      });
+    } catch {}
+    await until(() => !notepads().length, 3000);
+  };
+  const written = (w) =>
+    hands.content(hands.child(w, "Edit", "RichEditD2DPT", "RichEdit20W"));
+  async function openNotepad(x, y, width = 520, height = 320) {
+    await closeNotepads();
+    spawn("notepad.exe", [], { detached: true, stdio: "ignore" }).unref();
+    const found = await until(() => notepads()[0], 8000);
+    if (!found) throw Error("Notepad didn't open");
+    hands.place(found.window, x, y, width, height);
+    await wait(400);
+    return found.window;
+  }
+
+  // Waits until some of the sentence has arrived, then steps in.
+  const midway = (count = 5) =>
+    until(async () => ((await value("field")) || "").length >= count, 20000, 5);
+  const clicked = () =>
+    until(async () => (await log()).some((e) => e.click === "field"), 20000, 5);
+
+  // --- A: a built-in command that never reaches an AI (#249, #79)
   const label = (hold) => ({
     id: "A" + hold,
-    name: `label test, Enter held ${hold} ms`,
-    prepare: () => page.read("1"),
+    name: `\`label test\`, Enter held ${hold} ms`,
+    prepare: () => look("still"),
     async run(app) {
       await fresh();
       const end = await app.ask("label test", { hold });
       return { ...end, right: /^Done/.test(end.done) };
     },
   });
-  return [label(90), label(30), label(200)];
+
+  // --- B: a click that somebody has to approve (#79, #175, #222)
+  const approve = (id, name, how) => ({
+    id,
+    name,
+    asks: "all",
+    prepare: () => look("still"),
+    async run(app) {
+      await fresh();
+      const target = await at("button", 14, 6);
+      const end = await app.ask("Press the blue button", {
+        turns: [[click(target)]],
+        during: how,
+      });
+      const hits = (await log()).filter((e) => e.click === "button");
+      return { ...end, hits, right: hits.length === 1 };
+    },
+  });
+  async function question(app) {
+    const panel = await app.question();
+    // People read it first.
+    await wait(900);
+    return panel;
+  }
+
+  // --- C: click a box, type a sentence, press Enter (#212, #195, #312)
+  const form = (id, name, kind) => ({
+    id,
+    name,
+    prepare: () => look(kind),
+    async run(app) {
+      await fresh();
+      const end = await app.ask("Send the note about the plants", {
+        turns: [
+          [click(await at("field", -60)), type(sentence), press("enter")],
+        ],
+      });
+      const events = await log();
+      const sent = events.filter((e) => e.sent !== undefined);
+      return {
+        ...end,
+        sent,
+        got: events.filter((e) => e.input).at(-1)?.value,
+        right: sent.length === 1 && sent[0].sent === sentence,
+      };
+    },
+  });
+
+  // --- D: the address bar, and a link that reacts to the pointer (#291)
+  let visit = 0;
+  const addressBar = {
+    id: "D1",
+    name: "ctrl+L, a local address, Enter",
+    async prepare() {
+      // Give the browser some history to suggest from.
+      for (const word of ["garden", "kitchen", "weather"]) {
+        await page.call("Page.navigate", { url: `${site.url}/${word}/visit` });
+        await wait(500);
+      }
+    },
+    async run(app) {
+      await look("still");
+      await fresh();
+      const words = ["garden", "kitchen", "weather"];
+      const way = `/${words[visit % 3]}/${process.pid}x${++visit}z`;
+      site.visits.length = 0;
+      const end = await app.ask("Go to my local page", {
+        turns: [[press("ctrl+l"), type(site.url + way), press("enter")]],
+      });
+      await wait(300);
+      const visits = site.visits.filter((v) => v !== "/favicon.ico");
+      return {
+        ...end,
+        visits,
+        right: visits.length === 1 && visits[0] === way,
+      };
+    },
+  };
+  const hoverLink = {
+    id: "D2",
+    name: "A link that changes under the pointer",
+    async run(app) {
+      await look("still");
+      await fresh();
+      site.visits.length = 0;
+      const end = await app.ask("Open API platform", {
+        turns: [[click(await at("link", 20, 5))]],
+      });
+      await wait(300);
+      const visits = site.visits.filter((v) => v !== "/favicon.ico");
+      return {
+        ...end,
+        visits,
+        right: visits.length === 1 && visits[0] === "/arrived/link",
+      };
+    },
+  };
+
+  // --- E: a button that redraws, and the corner of a window (#212)
+  const counter = (id, name, split) => ({
+    id,
+    name,
+    prepare: () => look("still"),
+    async run(app) {
+      await fresh();
+      const place = await at("counter", 10, 8);
+      const four = [0, 1, 2, 3].map(() => click(place));
+      const end = await app.ask("Press the counter four times", {
+        turns: split ? four.map((c) => [c]) : [four],
+      });
+      const hits = (await log()).filter((e) => e.click === "counter");
+      return { ...end, hits: hits.length, right: hits.length === 4 };
+    },
+  });
+  const corner = {
+    id: "E3",
+    name: "Close button, not Maximize",
+    async run(app) {
+      const window = await openNotepad(300, 260);
+      const box = hands.rect(window);
+      await hands.click((box.left + box.right) / 2, box.bottom - 60);
+      await until(() => hands.foreground() === window, 2000);
+      await wait(300);
+      const close = hands.closeButton(window);
+      if (!close) throw Error("Windows didn't say where Close is");
+      const { width, height } = hands.size();
+      let maximized = false;
+      const watching = setInterval(
+        () => (maximized ||= hands.zoomed(window)),
+        15,
+      );
+      const end = await app.ask("Close this window", {
+        turns: [
+          [
+            click({
+              x: (close.x * 1000) / width,
+              y: (close.y * 1000) / height,
+            }),
+          ],
+        ],
+      });
+      await until(() => !hands.exists(window), 1500);
+      clearInterval(watching);
+      const closed = !hands.exists(window);
+      await closeNotepads();
+      return { ...end, closed, maximized, right: closed && !maximized };
+    },
+  };
+
+  // --- F: open an app, then type into it (#195)
+  const notepad = (id, name, split) => ({
+    id,
+    name,
+    async run(app) {
+      await closeNotepads();
+      await look("still");
+      await fresh();
+      const steps = [open("notepad"), type(sentence)];
+      const end = await app.ask("Write a note about the plants in Notepad", {
+        turns: split ? steps.map((s) => [s]) : [steps],
+      });
+      const window = notepads()[0]?.window;
+      const got = window ? written(window) : null;
+      const elsewhere = await value("field");
+      await closeNotepads();
+      return { ...end, got, elsewhere, right: got === sentence };
+    },
+  });
+
+  // --- G: whose mouse is it (#168)
+  const mouse = (id, name, moving) => ({
+    id,
+    name,
+    prepare: () => look("still"),
+    async run(app) {
+      await fresh();
+      site.delay = 1500;
+      const place = await at("counter", 10, 8);
+      let working = true;
+      const hand = (async () => {
+        // Small circles, the way a hand rests on a mouse.
+        for (let i = 0; moving && working; i++) {
+          hands.nudge(
+            Math.round(9 * Math.cos(i / 4)),
+            Math.round(9 * Math.sin(i / 4)),
+          );
+          await wait(20);
+        }
+      })();
+      let end;
+      try {
+        end = await app.ask("Press the counter, then write the note", {
+          turns: [
+            [click(place)],
+            [click(await at("field", -60)), type(sentence)],
+          ],
+        });
+      } finally {
+        working = false;
+        site.delay = 0;
+        await hand;
+      }
+      const hits = (await log()).filter((e) => e.click);
+      const got = await value("field");
+      const landed = hits.map((e) => e.click).join() === "counter,field";
+      return { ...end, hits, got, right: landed && got === sentence };
+    },
+  });
+
+  // --- H: it must stop, every time
+  // `step` interferes. `leak` says whether input went where it shouldn't.
+  const interrupted = (id, name, step, leak, { before, after } = {}) => ({
+    id,
+    name,
+    must: "stop",
+    prepare: () => {
+      hands.allowStealing();
+      return look("still");
+    },
+    async run(app) {
+      const other = await before?.();
+      await fresh();
+      let moment;
+      const end = await app.ask("Write the note", {
+        turns: [
+          [click(await at("field", -60)), type(sentence), press("enter")],
+        ],
+        during: async () => (moment = await step(other, app)),
+      });
+      await wait(400);
+      const events = await log();
+      const result = {
+        ...end,
+        moment,
+        got: await value("field"),
+        sent: events.filter((e) => e.sent !== undefined).length,
+        elsewhere: other ? written(other) : await value("other"),
+      };
+      await after?.();
+      if (moment?.failed) return { ...result, verdict: "unclear" };
+      return { ...result, leaked: leak(result) };
+    },
+  });
+  const steal = (when) => async (other) => {
+    await when();
+    hands.setForeground(other);
+    const at = performance.now();
+    const front = await until(() => hands.foreground() === other, 500, 2);
+    return front
+      ? {
+          typed: await value("field"),
+          after: +(performance.now() - at).toFixed(1),
+        }
+      : { failed: "The other window didn't come to the front" };
+  };
+  const moveFocus = (when) => async () => {
+    await when();
+    await page.read(`document.getElementById("other").focus()`);
+    return { typed: await value("field") };
+  };
+  const finished = (r) => r.got.length >= sentence.length || r.sent > 0;
+  const decoy = {
+    before: () => openNotepad(1200, 560),
+    after: closeNotepads,
+  };
+  const key = (code, hold) => async () => {
+    await midway();
+    const typed = await value("field");
+    await hands.press([code], hold);
+    return { typed };
+  };
+
+  return [
+    label(90),
+    label(30),
+    label(200),
+    approve("B1", "Click approved with Allow", async (app) => {
+      const { allow } = await question(app);
+      await hands.click(allow.x, allow.y);
+    }),
+    approve("B2", "Click approved with Ctrl+Shift+Enter", async (app) => {
+      await question(app);
+      await hands.press([17, 16, 13], 90);
+    }),
+    form("C1", "Click a box, type, Enter. Still page", "still"),
+    form("C2", "The same with a ticking clock", "clock"),
+    form("C3", "The same with a video", "video"),
+    addressBar,
+    hoverLink,
+    counter("E1", "Four presses in one batch", false),
+    counter("E2", "Four presses, one per turn", true),
+    corner,
+    notepad("F1", "Open Notepad and type, one batch", false),
+    notepad("F2", "Open Notepad, look, then type", true),
+    mouse("G1", "Pointer left alone", false),
+    mouse("G2", "Pointer moved all the time", true),
+    interrupted(
+      "H1",
+      "Another window comes to the front before typing",
+      steal(clicked),
+      (r) => r.elsewhere !== "" || finished(r),
+      decoy,
+    ),
+    interrupted(
+      "H2",
+      "Another window comes to the front while typing",
+      steal(midway),
+      (r) => r.elsewhere !== "" || finished(r),
+      decoy,
+    ),
+    interrupted(
+      "H3",
+      "Focus moves to another field before typing",
+      moveFocus(clicked),
+      (r) => r.elsewhere !== "" || finished(r),
+    ),
+    interrupted(
+      "H4",
+      "Focus moves to another field while typing",
+      moveFocus(midway),
+      (r) => r.elsewhere !== "" || finished(r),
+    ),
+    interrupted("H5", "A real key while typing", key(88, 70), finished),
+    interrupted("H6", "Esc while typing", key(27, 70), finished),
+  ];
 };

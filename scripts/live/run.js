@@ -13,7 +13,9 @@ const { connect, explain } = require("./inspect");
 const serve = require("./server");
 
 if (process.platform !== "win32" || !process.env.GITHUB_ACTIONS) {
-  console.error("This takes over the desktop. It only runs on GitHub's runners.");
+  console.error(
+    "This takes over the desktop. It only runs on GitHub's runners.",
+  );
   process.exit(1);
 }
 const [, , directory, only = "A", runs = "20", scale = "100"] = process.argv;
@@ -58,9 +60,11 @@ async function openBrowser(site) {
     ],
     { stdio: "ignore" },
   );
-  const page = await connect(9444, (t) => t.url.startsWith(site.url));
-  const window = await until(() =>
-    hands.windowsOpen().find((w) => w.title.startsWith("Live test page")),
+  // The first start on a new machine can take more than half a minute.
+  const page = await connect(9444, (t) => t.url.startsWith(site.url), 480);
+  const window = await until(
+    () => hands.windowsOpen().find((w) => w.title.startsWith("Live test page")),
+    30000,
   );
   if (!window) throw Error("No browser window");
   return { name: path.basename(file), child, page, window: window.window };
@@ -69,6 +73,7 @@ async function openBrowser(site) {
 const readBar = `JSON.stringify({
   mode,
   said,
+  hint,
   sheet: $("sheet").hidden ? "" : $("sheet").dataset.kind,
   text: $("sheet").hidden ? "" : $("sheet").innerText,
   typed: input.value,
@@ -133,6 +138,16 @@ class Opensky {
     this.window = hands.foreground();
     await wait(200);
   }
+  // After a pause, can people still ask for something else?
+  async refusesWords() {
+    try {
+      await this.putAway();
+      await this.open();
+      return false;
+    } catch (e) {
+      return e.message;
+    }
+  }
   // Types a request and presses Enter. Returns how it ended.
   async ask(words, { hold = 90, turns = [], during } = {}) {
     this.site.turns = turns;
@@ -155,6 +170,7 @@ class Opensky {
         const s = await this.state();
         if (s.mode === "working" || s.mode === "waiting") busy = true;
         if (s.mode === "paused") end = { paused: s.said };
+        else if (s.hint) end = { stopped: s.hint };
         else if (s.mode === "done") end = { done: s.said };
         else if (s.sheet === "notice") end = { paused: oneLine(s.text) };
         else if (s.sheet === "reply") end = { done: oneLine(s.text) };
@@ -169,9 +185,40 @@ class Opensky {
       ...(end || { paused: "(nothing in 40 seconds)" }),
       busy,
       took: Math.round(performance.now() - started),
-      front,
+      front: front.map(({ at, window }) => {
+        const is = window && hands.describe(window);
+        const who = !is
+          ? "none"
+          : is.pid === this.child.pid
+            ? "Opensky"
+            : is.title || is.class;
+        return at + " ms " + who;
+      }),
       notes: end?.paused || !end ? notes : [],
     };
+  }
+  // Where the buttons of the question are, in real pixels.
+  async question() {
+    const panel = await connect(
+      9333,
+      (t) => t.url.endsWith("/review.html"),
+      60,
+    );
+    try {
+      const ready = `!document.getElementById("allow").disabled`;
+      if (!(await until(() => panel.read(ready), 5000)))
+        throw Error("The question can't be answered");
+      return await panel.read(`Object.fromEntries(
+        ["allow", "cancel", "stop"].map((id) => {
+          const b = document.getElementById(id).getBoundingClientRect();
+          return [id, {
+            x: Math.round((screenX + b.x + b.width / 2) * devicePixelRatio),
+            y: Math.round((screenY + b.y + b.height / 2) * devicePixelRatio),
+          }];
+        }))`);
+    } finally {
+      panel.close();
+    }
   }
   stop() {
     this.bar.close();
@@ -207,35 +254,15 @@ async function main() {
     browser: browser.name,
     asked: scale,
   };
-  const world = { site, browser, page, hands, until, wait, Opensky };
-  // Put the keyboard in an empty part of the page.
-  world.blank = async () => {
-    const { x, y } = await page.read("({x: 40 * devicePixelRatio, y: 0})");
-    const box = hands.rect(browser.window);
-    await hands.click(
-      box.left + x,
-      Math.round(box.bottom - 60 * ((await page.read("devicePixelRatio")) || 1)),
-      40,
-    );
-  };
-  world.look = async (name) => {
-    await page.call("Page.navigate", { url: site.url + "/?look=" + name });
-    await until(() =>
-      page
-        .read(`document.readyState === "complete" && look === "${name}"`)
-        .catch(() => false),
-    );
-    await wait(300);
-    await world.blank();
-    await until(() => page.read("!!offset"), 2000);
-  };
+  const world = { site, browser, page, hands, until, wait };
   const all = require("./scenarios")(world);
   const chosen = all.filter((s) =>
     only.split(",").some((id) => s.id === id || s.id.startsWith(id)),
   );
   const rows = [];
   for (const scenario of chosen) {
-    const app = await Opensky.start(site, scenario.asks || "matters");
+    const start = () => Opensky.start(site, scenario.asks || "matters");
+    let app = await start();
     facts.scale ??= {
       app: await app.bar.read("devicePixelRatio"),
       browser: await page.read("devicePixelRatio"),
@@ -257,6 +284,13 @@ async function main() {
         trial.verdict ??= verdict(scenario, trial);
         save(scenario, i, trial, site);
         row.trials.push(trial);
+        // Each run is on its own. Some pauses leave a bar that takes no words.
+        if (trial.paused && (await app.state()).mode === "paused") {
+          trial.noWayToType = await app.refusesWords();
+          app.stop();
+          await wait(800);
+          app = await start();
+        }
       }
       await scenario.finish?.(app);
     } catch (e) {
@@ -342,6 +376,9 @@ function report(facts, rows) {
         .map(([k, n]) => `${n}× ${k}`)
         .join("<br>")} |`,
     );
+    const stuck = count("noWayToType");
+    if (stuck.length)
+      lines.push(`| | | ${stuck[0][1]}× no text box after the pause |`);
   }
   const text = lines.join("\n") + "\n";
   fs.writeFileSync(path.join(results, "results.md"), text);

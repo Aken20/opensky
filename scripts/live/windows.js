@@ -180,7 +180,7 @@ module.exports = function windows(ffi) {
       const direct = findNext(window, 0, name, null);
       if (direct) return direct;
     }
-    for (let w = 0; (w = findNext(window, w, null, null)); ) {
+    for (let w = 0; (w = findNext(window, w, null, null));) {
       const deeper = child(w, ...classes);
       if (deeper) return deeper;
     }

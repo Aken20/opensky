@@ -107,9 +107,7 @@ async function explain(port, directory) {
       .catch((e) => console.log("No note at", file, line + 1, e.message));
   return () =>
     main
-      .read(
-        "JSON.stringify((globalThis.liveNotes || []).splice(0))",
-      )
+      .read("JSON.stringify((globalThis.liveNotes || []).splice(0))")
       .then(JSON.parse)
       .catch((e) => [{ unread: e.message }]);
 }
