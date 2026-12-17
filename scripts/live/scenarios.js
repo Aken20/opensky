@@ -115,6 +115,7 @@ module.exports = function scenarios({
       const target = await at("button", 14, 6);
       let moment;
       const end = await app.ask("Press the blue button", {
+        enter: id === "B3",
         turns: [[click(target)]],
         during: async (a) => (moment = await how(a)),
       });
@@ -395,9 +396,40 @@ module.exports = function scenarios({
       );
       const under = hands.windowAt(allow.x, allow.y);
       const own = hands.own(app.child.pid);
+      const { main } = require("./inspect").explain;
+      const tops = () =>
+        hands
+          .own(app.child.pid)
+          .map((l) => /^(\d+) (.*?) visible.* ex=(\w+)/.exec(l))
+          .map((m) => m[1] + (parseInt(m[3], 16) & 8 ? " top" : " not"))
+          .join(", ");
+      const tried = { start: tops() };
+      for (const code of [
+        "p.isAlwaysOnTop()",
+        "p.setAlwaysOnTop(true, 'floating')",
+        "p.moveTop()",
+        "(p.setAlwaysOnTop(false), p.setAlwaysOnTop(true, 'floating'))",
+        "p.setAlwaysOnTop(true, 'screen-saver')",
+        "(p.hide(), p.setAlwaysOnTop(true, 'floating'), p.showInactive())",
+      ]) {
+        const said = await main
+          .read(
+            `(() => { const { BrowserWindow } = process.mainModule.require("electron"); const p = BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith("review.html")); const r = ${code}; return r === undefined ? null : r; })()`,
+          )
+          .catch((e) => e.message);
+        await wait(150);
+        tried[code] = [said, tops()];
+      }
       await hands.click(allow.x, allow.y);
       await wait(100);
-      return { allow, where, under, own, story: story.seen };
+      return { tried, under };
+    }),
+    approve("B3", "Allow, sent with Enter", async (app) => {
+      await question(app);
+      const { main } = require("./inspect").explain;
+      await wait(0);
+      void main;
+      return { own: hands.own(app.child.pid) };
     }),
     approve("B2", "Click approved with Ctrl+Shift+Enter", async (app) => {
       await question(app);
