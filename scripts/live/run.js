@@ -62,8 +62,14 @@ async function openBrowser(site) {
   );
   // The first start on a new machine can take more than half a minute.
   const page = await connect(9444, (t) => t.url.startsWith(site.url), 480);
+  // Edge's own pop-ups can have the same title, but aren't maximized.
   const window = await until(
-    () => hands.windowsOpen().find((w) => w.title.startsWith("Live test page")),
+    () =>
+      hands
+        .windowsOpen()
+        .find(
+          (w) => w.title.startsWith("Live test page") && hands.zoomed(w.window),
+        ),
     30000,
   );
   if (!window) throw Error("No browser window");

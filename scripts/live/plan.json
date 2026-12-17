@@ -1,6 +1,6 @@
 {
   "refs": ["v0.9.1"],
-  "os": ["windows-latest", "windows-2022"],
+  "os": ["windows-latest"],
   "groups": [
     {
       "only": "C,D",
@@ -9,13 +9,20 @@
       "browser": "edge"
     },
     {
-      "only": "C",
-      "runs": 20,
-      "scale": 100
+      "only": "C1,D2",
+      "runs": 5,
+      "scale": 150,
+      "browser": "edge"
     },
     {
-      "only": "H5,H6,F1",
-      "runs": 20,
+      "only": "D2",
+      "runs": 5,
+      "scale": 100,
+      "browser": "edge"
+    },
+    {
+      "only": "E3,H1",
+      "runs": 5,
       "scale": 100
     }
   ]
