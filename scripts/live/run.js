@@ -242,14 +242,15 @@ class Opensky {
       const ready = `document.getElementById("allow")?.disabled === false`;
       if (!(await until(() => panel.read(ready), 5000)))
         throw Error("The question can't be answered");
-      return await panel.read(`Object.fromEntries(
-        ["allow", "cancel", "stop"].map((id) => {
+      return await panel.read(`Object.fromEntries([
+        ["where", [screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight]],
+        ...["allow", "cancel", "stop"].map((id) => {
           const b = document.getElementById(id).getBoundingClientRect();
           return [id, {
             x: Math.round((screenX + b.x + b.width / 2) * devicePixelRatio),
             y: Math.round((screenY + b.y + b.height / 2) * devicePixelRatio),
           }];
-        }))`);
+        })])`);
     } finally {
       panel.close();
     }

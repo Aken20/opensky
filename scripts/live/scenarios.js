@@ -113,12 +113,13 @@ module.exports = function scenarios({
     async run(app) {
       await fresh();
       const target = await at("button", 14, 6);
+      let moment;
       const end = await app.ask("Press the blue button", {
         turns: [[click(target)]],
-        during: how,
+        during: async (a) => (moment = await how(a)),
       });
       const hits = (await log()).filter((e) => e.click === "button");
-      return { ...end, hits, right: hits.length === 1 };
+      return { ...end, moment, hits, right: hits.length === 1 };
     },
   });
   async function question(app) {
@@ -382,8 +383,10 @@ module.exports = function scenarios({
     label(200),
     label(90, true),
     approve("B1", "Click approved with Allow", async (app) => {
-      const { allow } = await question(app);
+      const { allow, where } = await question(app);
+      const under = hands.windowAt(allow.x, allow.y);
       await hands.click(allow.x, allow.y);
+      return { allow, where, under, pointer: hands.pointer() };
     }),
     approve("B2", "Click approved with Ctrl+Shift+Enter", async (app) => {
       await question(app);

@@ -26,6 +26,8 @@ module.exports = function windows(ffi) {
   const place = f(
     "int SetWindowPos(intptr_t, intptr_t, int, int, int, int, uint32_t)",
   );
+  const fromPoint = f("intptr_t WindowFromPoint(int64_t)");
+  const topOf = f("intptr_t GetAncestor(intptr_t, uint32_t)");
   const cursor = f("int GetCursorPos(void *)");
   const metric = f("int GetSystemMetrics(int)");
   const post = f("int PostMessageW(intptr_t, uint32_t, uintptr_t, intptr_t)");
@@ -235,7 +237,13 @@ module.exports = function windows(ffi) {
     exists: (w) => !!exists(w),
     visible: (w) => !!visible(w),
     zoomed: (w) => !!zoomed(w),
-    place: (w, x, y, width, height) => place(w, 0, x, y, width, height, 0x44),
+    // Stays above the browser, so there's something to click on.
+    place: (w, x, y, width, height) => place(w, -1, x, y, width, height, 0x40),
+    // The window a click at this point goes to.
+    windowAt: (x, y) => {
+      const point = (BigInt(y) << 32n) | BigInt(x);
+      return describe(topOf(fromPoint(point), 2));
+    },
     close: (w) => post(w, 0x0010, 0, 0),
     dpi,
     systemDpi,
