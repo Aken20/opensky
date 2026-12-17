@@ -47,7 +47,6 @@ module.exports = function windows(ffi) {
     "int EnumDisplaySettingsW(const char16_t *, uint32_t, void *)",
   );
   const dpi = f("uint32_t GetDpiForWindow(intptr_t)");
-  const systemDpi = f("uint32_t GetDpiForSystem()");
 
   const text = (call, window) => {
     const buffer = Buffer.alloc(1024);
@@ -236,7 +235,6 @@ module.exports = function windows(ffi) {
     windowsOpen,
     watchForeground,
     content,
-    onTop,
     taskbarOnTop,
     child,
     closeButton,
@@ -253,7 +251,6 @@ module.exports = function windows(ffi) {
     },
     close: (w) => post(w, 0x0010, 0, 0),
     dpi,
-    systemDpi,
     size: () => ({ width: metric(0), height: metric(1) }),
     resolution,
     scaleSteps,
