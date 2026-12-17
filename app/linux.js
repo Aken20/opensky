@@ -121,6 +121,9 @@ function linux(env = process.env, exec = run) {
         chord(names.join("+"));
         await driver.press(names);
       },
+      // GNOME's default window shortcuts. The portal has no window controls.
+      window: (action) =>
+        driver.press(["meta", action === "minimize" ? "h" : "up"]),
     };
   }
   const hypr = Boolean(env.HYPRLAND_INSTANCE_SIGNATURE);
@@ -219,6 +222,20 @@ function linux(env = process.env, exec = run) {
           "--clearmodifiers",
           [...mods, key].join("+"),
         ]);
+    },
+    async window(action) {
+      supported();
+      if (hypr) throw Error("Hyprland can’t minimize or maximize a window.");
+      await exec("xdotool", [
+        "getactivewindow",
+        ...(action === "minimize"
+          ? ["windowminimize"]
+          : ["VERT", "HORZ"].flatMap((axis) => [
+              "windowstate",
+              "--add",
+              "MAXIMIZED_" + axis,
+            ])),
+      ]);
     },
     async type(text) {
       supported();
