@@ -1,29 +1,58 @@
 {
   "refs": ["v0.9.1"],
-  "os": ["windows-latest"],
+  "os": ["windows-latest", "windows-2022"],
   "groups": [
+    {
+      "only": "A,N",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "B",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "C",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "D,E",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "F,G",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "H",
+      "runs": 20,
+      "scale": 100
+    },
+    {
+      "only": "A90,D",
+      "runs": 20,
+      "scale": 150
+    },
+    {
+      "only": "C",
+      "runs": 20,
+      "scale": 150
+    },
+    {
+      "only": "C,G",
+      "runs": 20,
+      "scale": 100,
+      "submit": "enter"
+    },
     {
       "only": "C,D",
       "runs": 20,
       "scale": 100,
       "browser": "edge"
-    },
-    {
-      "only": "C1,D2",
-      "runs": 5,
-      "scale": 150,
-      "browser": "edge"
-    },
-    {
-      "only": "D2",
-      "runs": 5,
-      "scale": 100,
-      "browser": "edge"
-    },
-    {
-      "only": "E3,H1",
-      "runs": 5,
-      "scale": 100
     }
   ]
 }

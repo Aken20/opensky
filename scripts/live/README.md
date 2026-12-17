@@ -59,6 +59,18 @@ These must **stop**. Numbers are runs that stopped, out of 20.
 | H5 · A real key while typing                      | 19, 1 unclear | 20    | In the unclear run the test couldn't read the bar.                          |
 | H6 · Esc while typing                             | 20            | 20    |                                                                             |
 
+### How much it varies
+
+The same version was run again afterwards. B, C1, C3, D2, E, G and H gave the same answers. These moved, so don't read a small change in them as a fix:
+
+- A and N paused 14 to 20 times out of 20 on 2025, and 11 to 18 times on 2022.
+- C2 paused between 1 and 9 times out of 20 at 100%.
+- D1 paused 4 and 10 times on 2025 in Chrome, and 3 and 8 times in Edge.
+- F1 paused 3 times in 80 runs on 2025. On 2022 it went wrong 2 times in 80. Each time that was the first run on a new machine.
+- F2 paused once in 60 runs on 2025.
+
+A run is “unclear” when the test itself went wrong, and it says nothing about Opensky. The job then fails, as it does when an H case goes on. On 0.9.1 the H job always fails.
+
 ### What fired
 
 - **A.** `waitInputRelease()` in `app/main.js` read an empty foreground window in all 137 traced A pauses, and in the 179 traced when C and G were sent with Enter. Windows goes from the bar to no window, then the _taskbar_ (`Shell_TrayWnd`), then no window, then the target, all within about 12 ms. The first window after the gap is often the taskbar, not the target.
