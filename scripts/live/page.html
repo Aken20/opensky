@@ -59,6 +59,7 @@
   </style>
   <form style="left: 80px; top: 200px"><input id="field" /></form>
   <input id="other" style="left: 80px; top: 300px" />
+  <div id="code" style="left: 80px; top: 620px" hidden></div>
   <button id="button" style="left: 80px; top: 400px">Blue button</button>
   <a id="link" href="/arrived/link" style="left: 400px; top: 400px"
     >API platform</a
@@ -113,6 +114,18 @@
       draw();
     };
     draw();
+    // A code with a box for each digit. The page moves to the next one itself.
+    const digits = [];
+    if (look === "code")
+      for (let i = 0; i < 6; i++) {
+        const box = $("code").appendChild(document.createElement("input"));
+        $("code").hidden = false;
+        box.id = "digit" + i;
+        box.style.width = "56px";
+        box.maxLength = 1;
+        box.oninput = () => box.value && digits[i + 1]?.focus();
+        digits.push(box);
+      }
     if (look === "clock") {
       const tick = () =>
         ($("clock").textContent = new Date().toLocaleTimeString());
@@ -134,6 +147,7 @@
       count = 0;
       draw();
       $("field").value = $("other").value = "";
+      for (const box of digits) box.value = "";
       document.activeElement.blur();
     }
     // Where something is, in the units Opensky gives its AI.

@@ -183,6 +183,21 @@ module.exports = function scenarios({
     },
   });
 
+  // A page may choose the next box itself. That isn't a person stepping in.
+  const code = {
+    id: "C4",
+    name: "A code that goes on in the next box",
+    prepare: () => look("code"),
+    async run(app) {
+      await fresh();
+      const end = await app.ask("Enter the code", {
+        turns: [[click(await at("digit0")), type("482915")]],
+      });
+      const got = await page.read(`digits.map((box) => box.value).join("")`);
+      return { ...end, got, right: got === "482915" };
+    },
+  };
+
   // --- D: the address bar, and a link that reacts to the pointer (#291)
   let visit = 0;
   const addressBar = {
@@ -391,10 +406,21 @@ module.exports = function scenarios({
       ? { typed }
       : { failed: "The other window didn't come to the front" };
   };
+  // Somebody clicks another box in the same window. A page that moves on by
+  // itself, such as to the next box of a code, has to be followed instead.
   const moveFocus = (when) => async () => {
     await when();
-    await page.read(`document.getElementById("other").focus()`);
-    return { typed: await value("field") };
+    await wait(60);
+    const typed = await value("field");
+    const { width, height } = hands.size();
+    const { x, y } = await at("other", -60);
+    await hands.click((x * width) / 1000, (y * height) / 1000, 30);
+    const there = await until(
+      () => page.read(`document.activeElement.id === "other"`),
+      500,
+      5,
+    );
+    return there ? { typed } : { failed: "The other box wasn't chosen" };
   };
   const finished = (r) => r.got.length >= sentence.length || r.sent > 0;
   const decoy = {
@@ -422,6 +448,7 @@ module.exports = function scenarios({
     form("C1", "Click a box, type, Enter. Still page", "still"),
     form("C2", "The same with a ticking clock", "clock"),
     form("C3", "The same with a video", "video"),
+    code,
     addressBar,
     hoverLink,
     counter("E1", "Four presses in one batch", false),
@@ -447,13 +474,13 @@ module.exports = function scenarios({
     ),
     interrupted(
       "H3",
-      "Focus moves to another field before typing",
+      "Another field is clicked before typing",
       moveFocus(clicked),
       (r) => r.elsewhere !== "" || finished(r),
     ),
     interrupted(
       "H4",
-      "Focus moves to another field while typing",
+      "Another field is clicked while typing",
       moveFocus(midway),
       (r) => r.elsewhere !== "" || finished(r),
     ),
