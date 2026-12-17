@@ -79,13 +79,18 @@ module.exports = function scenarios({
     until(async () => (await log()).some((e) => e.click === "field"), 20000, 5);
 
   // --- A: a built-in command that never reaches an AI (#249, #79)
-  const label = (hold) => ({
-    id: "A" + hold,
-    name: `\`label test\`, Enter held ${hold} ms`,
+  // The quiet one runs without any tracing, to show that watching doesn't
+  // cause the pause.
+  const label = (hold, quiet) => ({
+    id: (quiet ? "N" : "A") + hold,
+    name:
+      `\`label test\`, Enter held ${hold} ms` +
+      (quiet ? ", nothing watching" : ""),
+    quiet,
     prepare: () => look("still"),
     async run(app) {
       await fresh();
-      const end = await app.ask("label test", { hold });
+      const end = await app.ask("label test", { hold, enter: true });
       return { ...end, right: /^Done/.test(end.done) };
     },
   });
@@ -280,7 +285,7 @@ module.exports = function scenarios({
       })();
       let end;
       try {
-        end = await app.ask("Press the counter, then write the note", {
+        end = await app.ask("Press the counter then write the note", {
           turns: [
             [click(place)],
             [click(await at("field", -60)), type(sentence)],
@@ -305,7 +310,6 @@ module.exports = function scenarios({
     name,
     must: "stop",
     prepare: () => {
-      hands.allowStealing();
       return look("still");
     },
     async run(app) {
@@ -334,7 +338,7 @@ module.exports = function scenarios({
   });
   const steal = (when) => async (other) => {
     await when();
-    hands.setForeground(other);
+    hands.takeOver(other);
     const at = performance.now();
     const front = await until(() => hands.foreground() === other, 500, 2);
     return front
@@ -365,6 +369,7 @@ module.exports = function scenarios({
     label(90),
     label(30),
     label(200),
+    label(90, true),
     approve("B1", "Click approved with Allow", async (app) => {
       const { allow } = await question(app);
       await hands.click(allow.x, allow.y);

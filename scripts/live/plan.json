@@ -3,23 +3,28 @@
   "os": ["windows-latest", "windows-2022"],
   "groups": [
     {
-      "only": "A90,B",
-      "runs": 2,
+      "only": "A,N",
+      "runs": 3,
       "scale": 100
     },
     {
-      "only": "C,D",
-      "runs": 2,
+      "only": "B,G",
+      "runs": 3,
+      "scale": 100
+    },
+    {
+      "only": "C",
+      "runs": 3,
       "scale": 150
     },
     {
-      "only": "E,F",
-      "runs": 2,
+      "only": "D,E",
+      "runs": 3,
       "scale": 100
     },
     {
-      "only": "G,H",
-      "runs": 2,
+      "only": "F,H",
+      "runs": 3,
       "scale": 100
     }
   ]

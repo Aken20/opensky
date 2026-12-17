@@ -81,7 +81,7 @@ const readBar = `JSON.stringify({
 })`;
 
 class Opensky {
-  static async start(site, reviewMode) {
+  static async start(site, { asks = "matters", quiet }) {
     const profile = temporary("live-opensky-");
     fs.writeFileSync(
       path.join(profile, "preferences.json"),
@@ -93,7 +93,7 @@ class Opensky {
         provider: "custom",
         customBaseUrl: site.url + "/v1",
         models: { custom: "pretend" },
-        reviewMode,
+        reviewMode: asks,
       }),
     );
     const app = new Opensky();
@@ -101,7 +101,7 @@ class Opensky {
     app.child = spawn(
       load("electron"),
       [
-        "--inspect=9229",
+        ...(quiet ? [] : ["--inspect=9229"]),
         checkout,
         "--user-data-dir=" + profile,
         "--remote-debugging-port=9333",
@@ -113,7 +113,8 @@ class Opensky {
       stream.on("data", (d) => (app.output += d));
     app.bar = await connect(9333, (t) => t.url.endsWith("/bar.html"));
     await wait(2500);
-    app.notes = await explain(9229, checkout);
+    app.quiet = quiet;
+    app.notes = quiet ? async () => [] : await explain(9229, checkout);
     return app;
   }
   state = async () => JSON.parse(await this.bar.read(readBar));
@@ -131,38 +132,70 @@ class Opensky {
     }
     throw Error("The bar doesn't go away");
   }
-  async open() {
+  async open(patience = 4000) {
+    // “Done” stays for two seconds, and there's no text box until it's gone.
+    await until(async () => (await this.state()).mode !== "done", 3000);
     await hands.press([17, 32]);
-    const ready = await until(async () => (await this.state()).ready, 4000);
+    const ready = await until(async () => (await this.state()).ready, patience);
     if (!ready) throw Error("The bar didn't open");
     this.window = hands.foreground();
     await wait(200);
+    if ((await this.state()).typed) {
+      await hands.press([17, 65]);
+      await hands.press([8]);
+    }
   }
   // After a pause, can people still ask for something else?
   async refusesWords() {
     try {
       await this.putAway();
-      await this.open();
+      await this.open(1500);
       return false;
     } catch (e) {
       return e.message;
     }
   }
-  // Types a request and presses Enter. Returns how it ended.
-  async ask(words, { hold = 90, turns = [], during } = {}) {
+  // Types a request and sends it, with Enter or the arrow in the bar. Returns
+  // how it ended. The arrow keeps the other cases apart from the Enter key.
+  async ask(
+    words,
+    {
+      enter = process.env.LIVE_SUBMIT === "enter",
+      hold = 90,
+      turns = [],
+      during,
+    } = {},
+  ) {
     this.site.turns = turns;
     this.site.asked = 0;
     await this.open();
     await this.notes();
     await hands.type(words);
-    const { typed } = await this.state();
+    let typed;
+    await until(
+      async () => ({ typed } = await this.state()) && typed === words,
+      1500,
+    );
     if (typed !== words) throw Error(`The bar got “${typed}”`);
     await wait(150);
+    const arrow = await this.bar.read(`(() => {
+      const b = $("go").getBoundingClientRect();
+      return [screenX + b.x + b.width / 2, screenY + b.y + b.height / 2]
+        .map((n) => Math.round(n * devicePixelRatio));
+    })()`);
     const started = performance.now();
-    hands.key(13, true);
-    const front = hands.watchForeground(hold);
-    hands.key(13, false);
-    const work = during?.(this);
+    let front = [];
+    if (enter) {
+      hands.key(13, true);
+      if (this.quiet) await wait(hold);
+      else front = hands.watchForeground(hold);
+      hands.key(13, false);
+    } else await hands.click(...arrow);
+    // A pause can leave it with nothing to step into.
+    let missed;
+    const work = Promise.resolve(during?.(this)).catch(
+      (e) => (missed = e.message),
+    );
     let end,
       busy = false;
     await until(
@@ -184,6 +217,7 @@ class Opensky {
     return {
       ...(end || { paused: "(nothing in 40 seconds)" }),
       busy,
+      missed,
       took: Math.round(performance.now() - started),
       front: front.map(({ at, window }) => {
         const is = window && hands.describe(window);
@@ -261,7 +295,7 @@ async function main() {
   );
   const rows = [];
   for (const scenario of chosen) {
-    const start = () => Opensky.start(site, scenario.asks || "matters");
+    const start = () => Opensky.start(site, scenario);
     let app = await start();
     facts.scale ??= {
       app: await app.bar.read("devicePixelRatio"),

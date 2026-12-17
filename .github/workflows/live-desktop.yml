@@ -64,6 +64,7 @@ jobs:
         shell: bash
         env:
           LIVE_REF: ${{ matrix.ref }}
+          LIVE_SUBMIT: ${{ matrix.group.submit }}
           ONLY: ${{ matrix.group.only }}
           RUNS: ${{ matrix.group.runs }}
           SCALE: ${{ matrix.group.scale }}

@@ -94,11 +94,10 @@ module.exports = function windows(ffi) {
     await wait(hold);
     for (const code of [...codes].reverse()) key(code, false);
   }
-  // Letters, digits, spaces and a full stop, at the pace of a quick typist.
+  // Letters, digits and spaces, at the pace of a quick typist.
   async function type(words) {
     for (const c of words) {
-      const code =
-        c === " " ? 32 : c === "." ? 190 : c.toUpperCase().charCodeAt(0);
+      const code = c.toUpperCase().charCodeAt(0);
       const capital = c !== c.toLowerCase();
       if (capital) key(16, true);
       key(code, true);
@@ -175,6 +174,20 @@ module.exports = function windows(ffi) {
     if (!xs.length) return null;
     return { x: Math.round((xs[0] + xs.at(-1)) / 2), y, from: xs[0] };
   }
+  // Some programs put themselves in front whatever somebody is doing. Windows
+  // makes that hard, so borrow the attention of the window that has it.
+  const attach = f("int AttachThreadInput(uint32_t, uint32_t, int)");
+  const thread = ffi.load("kernel32.dll").func("uint32_t GetCurrentThreadId()");
+  function takeOver(window) {
+    const from = pidOf(foreground(), null);
+    const mine = thread();
+    attach(mine, from, 1);
+    try {
+      setForeground(window);
+    } finally {
+      attach(mine, from, 0);
+    }
+  }
   function child(window, ...classes) {
     for (const name of classes) {
       const direct = findNext(window, 0, name, null);
@@ -198,10 +211,6 @@ module.exports = function windows(ffi) {
   }
   // The same step that the Scale list in Windows Settings takes.
   const scaleSteps = (steps) => parameters(0x009f, steps >>> 0, 0, 1);
-
-  // By default Windows doesn't let a background program take over. Some still
-  // do, so the safety scenarios need a window that can.
-  const allowStealing = () => parameters(0x2001, 0, 0, 2);
 
   function screenshot(file) {
     execFileSync(
@@ -231,7 +240,7 @@ module.exports = function windows(ffi) {
     pointer,
     held: (code) => held(code) < 0,
     foreground,
-    setForeground,
+    takeOver,
     describe,
     windowsOpen,
     watchForeground,
@@ -249,7 +258,6 @@ module.exports = function windows(ffi) {
     size: () => ({ width: metric(0), height: metric(1) }),
     resolution,
     scaleSteps,
-    allowStealing,
     screenshot,
   };
 };
