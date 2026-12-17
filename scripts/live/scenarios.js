@@ -383,12 +383,21 @@ module.exports = function scenarios({
     label(200),
     label(90, true),
     approve("B1", "Click approved with Allow", async (app) => {
+      const known = hands.history(0, new Set()).all();
+      const story = hands.history(app.child.pid, known);
+      const timer = setInterval(() => story.look(), 3);
       const { allow, where } = await question(app);
+      clearInterval(timer);
+      hands.screenshot(
+        require("node:path").resolve(
+          "live-results/question-" + Date.now() + ".png",
+        ),
+      );
       const under = hands.windowAt(allow.x, allow.y);
       const own = hands.own(app.child.pid);
       await hands.click(allow.x, allow.y);
       await wait(100);
-      return { allow, where, under, own, later: hands.own(app.child.pid) };
+      return { allow, where, under, own, story: story.seen };
     }),
     approve("B2", "Click approved with Ctrl+Shift+Enter", async (app) => {
       await question(app);

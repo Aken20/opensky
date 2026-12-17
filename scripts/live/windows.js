@@ -105,6 +105,38 @@ module.exports = function windows(ffi) {
     return list;
   }
 
+  // Temporary: every change of a program's newest window, as it happens.
+  function history(pid, known) {
+    const seen = [];
+    const start = performance.now();
+    let last = "";
+    return {
+      seen,
+      look() {
+        for (let w = 0, i = 0; i < 3000; i++) {
+          w = findNext(0, w, null, null);
+          if (!w) return;
+          if (known.has(w)) continue;
+          const d = describe(w);
+          if (d.pid !== pid || !/Chrome_Widget/.test(d.class)) continue;
+          const now = `${w} top=${!!(Number(longOf(w, -20)) & 8)} shown=${visible(w)} ${Object.values(rect(w))} front=${describe(foreground())?.title}`;
+          if (now !== last)
+            seen.push(Math.round(performance.now() - start) + " " + now);
+          last = now;
+        }
+      },
+      all: () => {
+        const set = new Set();
+        for (let w = 0, i = 0; i < 3000; i++) {
+          w = findNext(0, w, null, null);
+          if (!w) break;
+          set.add(w);
+        }
+        return set;
+      },
+    };
+  }
+
   const extended = new Set([33, 34, 35, 36, 37, 38, 39, 40, 46]);
   function key(code, down) {
     const b = Buffer.alloc(40);
@@ -255,6 +287,7 @@ module.exports = function windows(ffi) {
     watchForeground,
     content,
     own,
+    history,
     child,
     closeButton,
     rect,
