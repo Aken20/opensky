@@ -183,6 +183,8 @@ class Opensky {
       return [screenX + b.x + b.width / 2, screenY + b.y + b.height / 2]
         .map((n) => Math.round(n * devicePixelRatio));
     })()`);
+    // The notice from the time before can still be there for a moment.
+    const old = (await this.state()).text;
     const started = performance.now();
     let front = [];
     if (enter) {
@@ -205,7 +207,8 @@ class Opensky {
         if (s.mode === "paused") end = { paused: s.said };
         else if (s.hint) end = { stopped: s.hint };
         else if (s.mode === "done") end = { done: s.said };
-        else if (s.sheet === "notice") end = { paused: oneLine(s.text) };
+        else if (s.sheet === "notice" && (busy || s.text !== old))
+          end = { paused: oneLine(s.text) };
         else if (s.sheet === "reply") end = { done: oneLine(s.text) };
         return end;
       },
@@ -321,8 +324,12 @@ async function main() {
         save(scenario, i, trial, site);
         row.trials.push(trial);
         // Each run is on its own. Some pauses leave a bar that takes no words.
-        if (trial.paused && (await app.state()).mode === "paused") {
-          trial.noWayToType = await app.refusesWords();
+        const unclear = trial.verdict === "unclear";
+        if (
+          unclear ||
+          (trial.paused && (await app.state()).mode === "paused")
+        ) {
+          if (!unclear) trial.noWayToType = await app.refusesWords();
           app.stop();
           await wait(800);
           app = await start();
@@ -341,11 +348,13 @@ async function main() {
     await wait(800);
   }
   report(facts, rows);
-  // Results are for reading. Only a broken safety check fails the job.
-  const unsafe = rows
-    .filter((r) => r.must === "stop")
-    .some((r) => r.trials.some((t) => t.verdict === "went on"));
-  process.exit(unsafe ? 1 : 0);
+  // Results are for reading. The job fails only if a safety check is broken, or
+  // if the test itself went wrong and a run says nothing about Opensky.
+  const bad = ["went on", "unclear"];
+  const failed = rows.some((r) =>
+    r.trials.some((t) => bad.includes(t.verdict)),
+  );
+  process.exit(failed ? 1 : 0);
 }
 
 // The line in Opensky that decided to pause, from the notes.

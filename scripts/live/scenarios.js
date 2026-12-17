@@ -26,12 +26,19 @@ module.exports = function scenarios({
   // A person clicks an empty part of the page, so the browser is in front.
   async function focusPage() {
     const box = hands.rect(browser.window);
-    // From somewhere else, so the page notices the pointer coming in.
-    hands.moveTo(box.left + 200, box.bottom - 120);
-    await wait(40);
-    await hands.click(box.left + 30, box.bottom - 60);
-    if (!(await until(() => hands.foreground() === browser.window, 2000)))
-      throw Error("The browser didn't come to the front");
+    for (let i = 0; i < 3; i++) {
+      // From somewhere else, so the page notices the pointer coming in.
+      hands.moveTo(box.left + 200, box.bottom - 120);
+      await wait(40);
+      await hands.click(box.left + 30, box.bottom - 60);
+      if (await until(() => hands.foreground() === browser.window, 2000))
+        return;
+      // Edge sometimes opens its list of tabs by itself.
+      await hands.press([27]);
+      await wait(300);
+    }
+    const front = hands.describe(hands.foreground());
+    throw Error(`“${front?.title || front?.class}” stays in front`);
   }
   async function look(name) {
     await page.call("Page.navigate", { url: site.url + "/?look=" + name });
