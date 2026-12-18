@@ -106,6 +106,7 @@ const readBar = `JSON.stringify({
 })`;
 
 class Opensky {
+  static said = new Set();
   static async start(site, { asks = "matters", quiet, again }) {
     const profile = temporary("live-opensky-");
     fs.writeFileSync(
@@ -168,7 +169,26 @@ class Opensky {
       await hands.press([17, 32]);
       // An app that is still starting answers later. Pressing again meanwhile
       // would only undo this one.
-      await until(() => this.owns(hands.foreground()) !== before, 8000);
+      await until(
+        () =>
+          (this.window && !hands.visible(this.window)) ||
+          this.owns(hands.foreground()) !== before,
+        8000,
+      );
+      if (this.window && !hands.visible(this.window)) {
+        // Who has the keyboard once the bar is gone? Said once for each answer.
+        await wait(300);
+        const front = hands.describe(hands.foreground());
+        const who = !front
+          ? "nobody"
+          : front.pid === this.child.pid
+            ? "Opensky: " + (front.title || front.class)
+            : "another app";
+        if (!Opensky.said.has(who))
+          console.log("After hiding the bar, in front:", who);
+        Opensky.said.add(who);
+        return;
+      }
       if (this.owns(hands.foreground())) this.window = hands.foreground();
       await wait(250);
     }
@@ -328,7 +348,9 @@ async function main() {
   await wait(2500);
   const browser = await openBrowser(site);
   const { page } = browser;
-  await wait(2500);
+  // A browser that was only just started still tidies its toolbar, such as the
+  // button that offers to sign in. Nobody asks for something that fast.
+  await wait(25000);
   const facts = {
     ref: process.env.LIVE_REF || "",
     version: load("./package.json").version,
