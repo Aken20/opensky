@@ -335,7 +335,10 @@ function readCheck(answers, options = {}) {
 // One request, no retries here. The key comes from the main process and stays
 // out of errors. Pictures need TypeSafe's opt-in header.
 // The cause of a failed request isn't known here, so the message doesn't guess.
-async function ask(body, { key, fetch: send = fetch, timeout = 5000 } = {}) {
+async function ask(
+  body,
+  { key, fetch: send = fetch, timeout = 5000, signal } = {},
+) {
   if (!key) throw Error("Jev needs a TypeSafe key.");
   let text, pictures;
   try {
@@ -357,7 +360,10 @@ async function ask(body, { key, fetch: send = fetch, timeout = 5000 } = {}) {
       body: text,
       // A redirect would send a picture somewhere nobody chose.
       redirect: "error",
-      signal: AbortSignal.timeout(timeout),
+      // Stopping the request also stops waiting for Jev.
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+        : AbortSignal.timeout(timeout),
     });
   } catch {
     throw Error("The request to Jev failed. Nothing was done.");

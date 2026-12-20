@@ -60,7 +60,13 @@ const variables = {
 function takeProviderEnvironment(env) {
   const settings = Object.create(null);
   const names = new Set(Object.values(variables));
-  for (const name of [...names, "OPENSKY_CUSTOM_BASE_URL", "OPENSKY_MODEL"]) {
+  for (const name of [
+    ...names,
+    "OPENSKY_CUSTOM_BASE_URL",
+    "OPENSKY_MODEL",
+    // Only the command line's Jev provider reads this one.
+    "TYPESAFE_API_KEY",
+  ]) {
     if (env[name] !== undefined) settings[name] = env[name];
   }
   // Windows names are case-insensitive. A spread copy of process.env isn't.

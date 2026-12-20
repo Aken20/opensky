@@ -493,3 +493,19 @@ test("a reply is read only against the list it was asked about", () => {
   assert.deepEqual(jev.readDecision(undefined, reply, items), changed);
   assert.deepEqual(jev.readDecision({ state: {} }, reply, items), changed);
 });
+
+test("stopping a request also stops waiting for Jev", async () => {
+  const seen = [];
+  const stop = new AbortController();
+  const fetch = async (url, options) => {
+    seen.push(options.signal);
+    stop.abort();
+    options.signal.throwIfAborted();
+  };
+  const body = jev.decisionRequest({ goal: "g", items });
+  await assert.rejects(
+    jev.ask(body, { key: "k-test", fetch, signal: stop.signal }),
+    /Nothing was done/,
+  );
+  assert.equal(seen[0].aborted, true);
+});

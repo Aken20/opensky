@@ -42,6 +42,7 @@ Opensky can click and type in apps with your desktop permissions. A model can mi
 | TrustedRouter API | Opensky uses TrustedRouter’s public model catalog without credentials. For model requests, TrustedRouter and the model provider receive your prompt or transcript, custom instructions, recent conversation, tool results and current screenshots. Whisper transcribes microphone audio on this computer. Exact built-in commands bypass the gateway. |
 | Gemini Live · Google AI Studio | Google receives your microphone audio and updates from your selected screen throughout a listening session. |
 | Gemini Live · OpenRouter | OpenRouter and Google receive the same kinds of audio and screen updates. |
+| Jev · command line only | Only with `--provider jev`. TypeSafe receives your typed request, the roles and names of up to 128 controls in the front window, and the last ten actions. No picture, audio or window title is sent. Names that look like secrets are dropped first. [Details](docs/jev.md) |
 
 ### Custom gateways
 

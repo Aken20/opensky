@@ -31,6 +31,13 @@ const providers = {
   },
   ollama: { Client: () => require("../local-vision") },
   chatgpt: { Client: () => require("../codex").Subscription },
+  // No `env`, so a key alone never selects it. It chooses from the controls
+  // an app reports and sends their names to TypeSafe. See docs/jev.md.
+  jev: {
+    key: "TYPESAFE_API_KEY",
+    model: require("../jev").model,
+    Client: () => require("../jev-client").JevClient,
+  },
 };
 
 const usageError = (message) => Object.assign(Error(message), { exit: 2 });
@@ -82,7 +89,10 @@ function selectProvider(options, env = process.env, table = providers) {
     const variables = Object.values(table)
       .filter((p) => p.env)
       .map((p) => (p.key ? `${p.env} (+ ${p.key})` : p.env));
-    const local = Object.keys(table).filter((name) => !table[name].env);
+    // Only the ones that need nothing set.
+    const local = Object.keys(table).filter(
+      (name) => !table[name].env && !table[name].key,
+    );
     const error = usageError(
       "No provider configured. Set " +
         variables.join(", ") +
@@ -101,8 +111,9 @@ function selectProvider(options, env = process.env, table = providers) {
         Object.keys(table).join(", ") +
         ".",
     );
-  if (entry.env && !env[entry.env])
-    throw usageError("Set " + entry.env + " to use " + id + ".");
+  const needed = entry.env ?? entry.key;
+  if (needed && !env[needed])
+    throw usageError("Set " + needed + " to use " + id + ".");
   const model = options.model ?? entry.model ?? defaults[id] ?? "";
   if (id === "custom" && !model) {
     const error = usageError(
@@ -255,6 +266,7 @@ function createSession({
     model: provider.model,
     ...provider.options,
     language,
+    bounds: () => screen.bounds(),
     preferences: languageInstructions(),
     shortcuts,
     arm,

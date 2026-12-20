@@ -1,6 +1,6 @@
 # A fast path with Jev
 
-This is a prototype in this fork. The app doesn't use it yet, so nothing in Opensky sends data to TypeSafe today.
+This is a prototype in this fork. The desktop app doesn’t use it. The [command line](cli.md) does, and only when you pass `--provider jev`.
 
 ## The idea
 
@@ -82,8 +82,43 @@ node scripts/jev-try.js --image shot.png "the Play button"
 
 Run the offline tests with `node --test test/jev.test.js`.
 
-## What's next
+## In the command line
 
-1. Add it as a connection, with its own line in [SECURITY.md](../SECURITY.md) and [PRODUCT.md](../PRODUCT.md), and use it in the headless runner first.
-2. Repeat the live runs enough times to give a hit rate, with real control lists from Windows apps.
-3. Pad or scale a short picture so it fits Jev's limits.
+```sh
+export TYPESAFE_API_KEY=...
+npm run cli -- --provider jev "turn on dark mode"
+```
+
+You type the request in a terminal, so the terminal is the front window. The command line first gives you three seconds to bring the window you want forward. After that, moving the pointer or typing pauses the request, as with any provider.
+
+Each step reads the front window’s controls, asks Jev, then reads the controls again. If the list reads differently, it stops. Otherwise it names the control it chose and acts where that control is now.
+
+- **One step at a time, eight at most.** After each one it reads the controls and asks again.
+- **A scroll lands in the middle of the listed controls**, because a wheel turn goes to whatever is under the pointer. If a scroll leaves every control where it was, it doesn’t scroll again.
+- **It won’t click the same control a third time in a row.** That also stops a request that really needs three clicks on the same button.
+- **It waits for a loading screen at most three times** before each step.
+- **Stopping the request** also stops the wait for Jev. Nothing is read or sent after that.
+
+This first version only chooses from the list:
+
+- It sends no picture, so finding and checking by sight aren’t used yet. If the control isn’t listed, it stops.
+- “Done” is Jev’s own reading of the list and your recent actions. Nothing checks it against the screen.
+- The list is compared by role and name. Another window with the very same controls in the same order would pass.
+- The terminal’s question before a click shows a position. The control’s name is printed on the line above it.
+
+Where it runs today:
+
+| System                                               | Reading controls                                     | Clicks                                                       | Scrolling     |
+| ---------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ | ------------- |
+| Linux on X11, with `python3-dbus` and `python3-xlib` | Yes                                                  | Yes, after you allow each one in the terminal                | Yes           |
+| Linux on Wayland or Hyprland                         | No, so every request stops                           | No                                                           | No            |
+| Windows                                              | Not yet tried from the command line                  | No. There’s no terminal it can ask in, so a click is refused | Not yet tried |
+| Mac                                                  | No. Controls can only be read inside the desktop app | No                                                           | No            |
+
+None of this has run against a real desktop. The tests use a fake window, a fake Jev and a fake pointer.
+
+## What’s next
+
+1. Use it in the desktop app, where Windows and Mac can approve a click.
+2. Repeat the live runs enough times to give a hit rate, with real control lists.
+3. Bring finding and checking by sight into the loop, and pad or scale a short picture so it fits Jev’s limits.

@@ -13,13 +13,13 @@ Pass a request to run it once and exit. Without a request, the CLI reads one req
 printf 'scroll down\nwhat changed?\n' | node bin/opensky-cli.js
 ```
 
-| Option            | Meaning                                                   |
-| ----------------- | --------------------------------------------------------- |
-| `--provider <id>` | `openrouter`, `vercel`, `custom`, `ollama` or `chatgpt`.  |
-| `--model <id>`    | Model ID. Defaults to the app’s default for the provider. |
-| `--json`          | Print NDJSON events on stdout instead of plain text.      |
-| `--slow`          | Move the pointer slowly.                                  |
-| `-h`, `--help`    | Show usage.                                               |
+| Option            | Meaning                                                         |
+| ----------------- | --------------------------------------------------------------- |
+| `--provider <id>` | `openrouter`, `vercel`, `custom`, `ollama`, `chatgpt` or `jev`. |
+| `--model <id>`    | Model ID. Defaults to the app’s default for the provider.       |
+| `--json`          | Print NDJSON events on stdout instead of plain text.            |
+| `--slow`          | Move the pointer slowly.                                        |
+| `-h`, `--help`    | Show usage.                                                     |
 
 Text requests only. For the built-in `type` command, spaces and tabs after the first separating space are part of the text, including any at the end. Quote the whole request in your shell to keep them.
 
@@ -36,14 +36,17 @@ The CLI reads keys from the environment only. It never reads the keys saved in t
 | `custom`     | `OPENSKY_CUSTOM_BASE_URL` and, if the gateway needs one, `OPENSKY_CUSTOM_API_KEY` | none, pass `--model`           |
 | `ollama`     | none. Set `OPENSKY_OLLAMA_PORT` for a port other than 11434                       | `qwen3-vl:2b-instruct`         |
 | `chatgpt`    | none. Run `codex login` first                                                     | picked from your Codex account |
+| `jev`        | `TYPESAFE_API_KEY`                                                                | `jev-1.16.0`                   |
 
-Without `--provider`, the CLI uses the first provider in the table whose variable is set. Ollama and ChatGPT run only when you choose them.
+Without `--provider`, the CLI uses the first provider in the table whose variable is set. Ollama, ChatGPT and Jev run only when you choose them. Setting `TYPESAFE_API_KEY` alone never selects Jev.
+
+`jev` works differently from the others. It sends no picture. It reads the buttons, links, tabs, checkboxes and switches that the front window reports, sends their names to [TypeSafe](https://docs.typesafe.ai/introduction) with your request, and clicks or scrolls one step at a time, for up to eight steps. It can’t type or answer questions. When it’s unsure, or the control isn’t in that list, it stops and says so. It never hands the request to another provider. [How it works and what it sends](jev.md)
 
 Built-in commands such as `scroll down` or `open the downloads folder` run on this computer and need no provider. If the CLI finds no provider, or detects a custom gateway from `OPENSKY_CUSTOM_BASE_URL` without a model, only requests that need a model fail with exit code 2. If you explicitly choose `--provider custom`, supply `--model` too. A missing model in that case or an empty `--model` for a custom gateway stops the CLI before any command runs.
 
 ## What leaves your computer
 
-Each model turn sends a screenshot to the provider you chose, along with your request:
+Each model turn sends a screenshot to the provider you chose, along with your request. `jev` is the exception. It sends no screenshot:
 
 | Provider     | Receives the screenshots                              |
 | ------------ | ----------------------------------------------------- |
@@ -52,6 +55,10 @@ Each model turn sends a screenshot to the provider you chose, along with your re
 | `custom`     | The server at `OPENSKY_CUSTOM_BASE_URL`               |
 | `ollama`     | The Ollama server on this computer only               |
 | `chatgpt`    | OpenAI, through the Codex CLI                         |
+
+| Provider | Receives instead of a screenshot                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| `jev`    | TypeSafe gets your request, the roles and names of up to 128 controls in the front window, and the last ten actions |
 
 On X11, the CLI captures the whole root window. With several monitors, that is every display, not just the primary one, so anything open on any screen goes to the provider. Close or move what you don't want to share. On Hyprland, macOS and Windows, only the primary display is captured.
 
