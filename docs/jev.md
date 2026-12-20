@@ -18,9 +18,9 @@ For most requests, Opensky sends a picture of the screen to a vision model, whic
 
 - A click's position always comes from Opensky's own control list. Jev's reply only names a row.
 - A reply that is malformed, inconsistent or unsure becomes “escalate”. It never becomes a step, and the module never calls another model on its own.
-- A click with no readable effect, or an unsure one, stops. It is never treated as harmless.
+- A click with no readable effect stops. A weak “harmless” counts as the likeliest costly effect, so Opensky asks you.
 - A reply is read only against the list it was asked about. If the controls changed in the meantime, nothing is done.
-- The effect question can't see which control the other question picked, so it asks for the most serious reading across the likely ones. Whether that is strict enough needs live results.
+- Each control gets its own “what does this click cause” question. With up to 32 controls they all go in the same request. A longer list asks about the chosen control in a second, small request.
 - The effect goes into the step, so Opensky's existing approval rules decide whether to ask you first.
 - One request, no retries and no redirects. The key stays out of error messages.
 
@@ -41,7 +41,34 @@ Control labels pass through the same filter as today, which drops window titles,
 - TypeSafe says picture input and box questions aren't ready for production. They need an opt-in header, and the format can change.
 - A picture must be PNG or JPEG, 280 to 1568 pixels on each side. `fit()` gives the size to scale to.
 - Typing isn't covered. Opensky's control list has no text fields, so a request that needs typing escalates.
-- How fast and how accurate this is on a desktop is not yet known. Nothing here has been run against the live service.
+- The live results below are single runs on small samples. They show it works, not how reliable it is.
+
+## Live results
+
+I ran these on 21 December 2026 from a Windows PC against the hosted service, with `jev-1.16.0`. Times run from sending a request to reading its answers. The first request of a session also opens the connection, so it's reported apart.
+
+**Choosing from a list.** Ten sample controls and twelve requests: ten that name a control, one whose control isn't listed and one scroll.
+
+|                              | Result                                                    |
+| ---------------------------- | --------------------------------------------------------- |
+| Right decision               | 12 of 12                                                  |
+| First request                | 666 ms                                                    |
+| Later requests               | median 295 ms, from 280 to 324 ms                         |
+| Effect of the chosen control | Pay, send and both deletes named. The other six harmless. |
+| Tokens per request           | about 2,900 in, with twelve questions                     |
+
+On `jev-1.14.0` the same run got 11 of 12. It was unsure about the scroll and escalated, and it called Save a command to run, so Opensky would have asked.
+
+**Finding by sight.** The seven [pointing screenshots](benchmarks/screenshots/) and targets that the local models were timed on. One of them, 960 by 232 pixels, is shorter than Jev accepts and wasn't sent.
+
+| Model        | Box centre inside the control | Accepted by the safety checks | Wrong point accepted | Median wait |
+| ------------ | ----------------------------: | ----------------------------: | -------------------: | ----------: |
+| `jev-1.16.0` |                        5 of 6 |                             4 |                    0 |      318 ms |
+| `jev-1.14.0` |                        4 of 6 |                             3 |                    0 |      318 ms |
+
+Every miss came with a low box confidence and was turned away. For comparison, the [local models](benchmarks/README.md) took 1.14 s or more per screenshot on a Mac. That's another machine and another method, so it isn't a matched comparison.
+
+**What this doesn't show.** One run each, sample labels, no real app and no real input. Checking by sight wasn't run. Nothing here measures a whole task.
 
 ## Try it
 
@@ -57,6 +84,6 @@ Run the offline tests with `node --test test/jev.test.js`.
 
 ## What's next
 
-1. Run the live script and record latency and answers.
-2. Score it on the [pointing screenshots](benchmarks/README.md) beside the local models.
-3. Add it as a connection, with its own line in [SECURITY.md](../SECURITY.md) and [PRODUCT.md](../PRODUCT.md), and use it in the headless runner first.
+1. Add it as a connection, with its own line in [SECURITY.md](../SECURITY.md) and [PRODUCT.md](../PRODUCT.md), and use it in the headless runner first.
+2. Repeat the live runs enough times to give a hit rate, with real control lists from Windows apps.
+3. Pad or scale a short picture so it fits Jev's limits.

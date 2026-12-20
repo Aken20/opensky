@@ -60,7 +60,9 @@ const read = (reply, list, options) =>
 const answers = (op, target = "1", effect = "none") => ({
   operation: pick(ops, op),
   click_target: pick(rows, target),
-  effect: pick(effects, effect),
+  ...Object.fromEntries(
+    rows.map((row) => [`effect_${row}`, pick(effects, effect)]),
+  ),
 });
 
 test("the request offers only the listed controls and no positions", () => {
@@ -71,7 +73,12 @@ test("the request offers only the listed controls and no positions", () => {
   });
   assert.equal(body.model, jev.model);
   assert.deepEqual(Object.keys(body.questions.click_target.criteria), rows);
-  assert.deepEqual(Object.keys(body.questions.effect.criteria), effects);
+  assert.deepEqual(Object.keys(body.questions.effect_2.criteria), effects);
+  assert.match(
+    body.questions.effect_2.instructions,
+    /"Delete draft" \(button\)/,
+  );
+  assert.equal(body.questions.effect, undefined);
   assert.deepEqual(body.state.controls[1], {
     index: "2",
     role: "button",
@@ -169,18 +176,18 @@ test("a malformed reply never becomes a step", () => {
   );
   // No readable effect means stop, not "none".
   assert.deepEqual(
-    bad((a) => delete a.effect),
+    bad((a) => delete a.effect_1),
     invalid,
   );
   assert.deepEqual(
-    bad((a) => (a.effect.choice = "harmless")),
+    bad((a) => (a.effect_1.choice = "harmless")),
     invalid,
   );
   assert.deepEqual(read(undefined, items), invalid);
   assert.deepEqual(read({ operation: "CLICK" }, items), invalid);
 });
 
-test("only the first 128 controls are offered or accepted", () => {
+test("a long list asks about the chosen control's effect afterwards", async () => {
   const many = Array.from({ length: 200 }, (_, i) => ({
     name: `Item ${i}`,
     role: "button",
@@ -189,16 +196,60 @@ test("only the first 128 controls are offered or accepted", () => {
   }));
   const body = jev.decisionRequest({ goal: "g", items: many });
   assert.equal(Object.keys(body.questions.click_target.criteria).length, 128);
+  assert.deepEqual(Object.keys(body.questions), ["operation", "click_target"]);
   const ids = Array.from({ length: 128 }, (_, i) => String(i + 1));
-  const out = read(
-    {
-      operation: pick(ops, "CLICK"),
-      click_target: pick(ids, "128"),
-      effect: pick(effects, "none"),
-    },
+  const waiting = jev.readDecision(
+    body,
+    { operation: pick(ops, "CLICK"), click_target: pick(ids, "128") },
     many,
   );
-  assert.equal(out.item, many[127]);
+  assert.equal(waiting.kind, "effect");
+  assert.equal(waiting.item, many[127]);
+  assert.equal(waiting.step, undefined);
+  const next = jev.effectRequest({ item: waiting.item });
+  assert.deepEqual(next.state, {
+    control: { role: "button", label: "Item 127" },
+  });
+  assert.deepEqual(Object.keys(next.questions), ["effect"]);
+  const done = jev.withEffect(waiting, { effect: pick(effects, "pay") });
+  assert.deepEqual(done.step, {
+    action: "click",
+    x: 127,
+    y: 127,
+    effect: "pay",
+  });
+  const invalid = { kind: "escalate", reason: "invalid" };
+  assert.deepEqual(jev.withEffect(waiting, {}), invalid);
+  assert.deepEqual(jev.withEffect(waiting, undefined), invalid);
+  assert.deepEqual(
+    jev.withEffect({ kind: "done" }, { effect: pick(effects, "none") }),
+    invalid,
+  );
+  assert.deepEqual(
+    jev.withEffect(
+      { kind: "effect", item: { name: "x" } },
+      { effect: pick(effects, "none") },
+    ),
+    invalid,
+  );
+});
+
+test("a short list asks about every control's effect in the same request", () => {
+  const list = Array.from({ length: jev.effectRows }, (_, i) => ({
+    name: `Item ${i}`,
+    role: "button",
+    x: i,
+    y: i,
+  }));
+  const body = jev.decisionRequest({ goal: "g", items: list });
+  assert.equal(Object.keys(body.questions).length, jev.effectRows + 2);
+  // The effect read is the chosen control's own, not a neighbour's.
+  const reply = answers("CLICK", "2", "none");
+  reply.effect_2 = pick(effects, "delete");
+  assert.equal(read(reply, items).step.effect, "delete");
+  reply.effect_2 = pick(effects, "none");
+  reply.effect_1 = pick(effects, "delete");
+  assert.equal(read(reply, items).step.effect, "none");
 });
 
 test("pictures are sized to Jev's limits", () => {
@@ -321,19 +372,23 @@ test("a failed request says so without the key, and asks once", async () => {
   );
 });
 
-test("a weak or tied effect escalates instead of counting as harmless", () => {
-  const weak = answers("CLICK", "2");
-  weak.effect = pick(effects, "none", 0.16);
-  assert.deepEqual(read(weak, items), { kind: "escalate", reason: "unsure" });
-  const tied = answers("CLICK", "2");
-  tied.effect = {
+test('a weak or tied "none" becomes the likeliest costly effect', () => {
+  const shares = (given) => ({
     choice: "none",
     confidence: 0.5,
-    probabilities: Object.fromEntries(
-      effects.map((e) => [e, e === "none" || e === "delete" ? 0.5 : 0]),
-    ),
-  };
-  assert.equal(read(tied, items).reason, "unsure");
+    probabilities: Object.fromEntries(effects.map((e) => [e, given[e] ?? 0])),
+  });
+  const weak = answers("CLICK", "2");
+  weak.effect_2 = shares({ none: 0.52, agree: 0.34, run: 0.14 });
+  assert.equal(read(weak, items).step.effect, "agree");
+  const tied = answers("CLICK", "2");
+  tied.effect_2 = shares({ none: 0.5, delete: 0.5 });
+  assert.equal(read(tied, items).step.effect, "delete");
+  const sure = answers("CLICK", "2");
+  sure.effect_2 = shares({ none: 0.7, delete: 0.3 });
+  assert.equal(read(sure, items).step.effect, "none");
+  // An odd threshold can't make a weak "none" count.
+  assert.equal(read(weak, items, { minConfidence: NaN }).step.effect, "agree");
 });
 
 test("confidence can't outrun the answer's own probabilities", () => {
