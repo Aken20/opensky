@@ -562,3 +562,167 @@ test("the two check answers have their own bars", () => {
   assert.equal(read(0.94, 0.65, { minFinished: NaN }).finished, true);
   assert.equal(read(0.6, 0.9, { min: 0.5 }).happened, true);
 });
+
+test("the text to type is the one thing in quotes, and nothing else", () => {
+  assert.equal(
+    jev.quoted('type "hello world" in the search box'),
+    "hello world",
+  );
+  assert.equal(
+    jev.quoted("put \u201cQ3 report\u201d in the title"),
+    "Q3 report",
+  );
+  assert.equal(
+    jev.quoted("search for 'lighthouse keeper'"),
+    "lighthouse keeper",
+  );
+  // It's and don't are not quotes.
+  assert.equal(jev.quoted("it's what the user's file doesn't have"), "");
+  for (const none of [
+    "turn on dark mode",
+    'type "a" then "b"',
+    'type ""',
+    'type "   "',
+    'type "two\nlines" here',
+    'type "' + "x".repeat(501) + '"',
+    "",
+    undefined,
+    42,
+  ])
+    assert.equal(jev.quoted(none), "");
+});
+
+test("typing is offered only when asked for, and read only when offered", () => {
+  const plain = jev.decisionRequest({ goal: "g", items });
+  assert.equal(plain.questions.operation.criteria.TYPE_TEXT, undefined);
+  const typing = jev.decisionRequest({ goal: "g", items, typing: true });
+  assert.match(typing.questions.operation.criteria.TYPE_TEXT, /text/);
+  const withType = [...ops, "TYPE_TEXT"];
+  const reply = {
+    operation: pick(withType, "TYPE_TEXT"),
+    click_target: pick(rows, "1"),
+  };
+  assert.deepEqual(jev.readDecision(typing, reply, items), {
+    kind: "type",
+    confidence: 0.9,
+  });
+  // The same reply to a request that never offered it doesn't count.
+  assert.deepEqual(jev.readDecision(plain, reply, items), {
+    kind: "escalate",
+    reason: "invalid",
+  });
+  // The other answers read as before.
+  const click = {
+    ...answers("CLICK", "2"),
+    operation: pick(withType, "CLICK"),
+  };
+  assert.equal(jev.readDecision(typing, click, items).item, items[1]);
+  // With no controls at all it can still be offered.
+  const bare = jev.decisionRequest({ goal: "g", items: [], typing: true });
+  assert.deepEqual(
+    jev.readDecision(
+      bare,
+      {
+        operation: pick(
+          withType.filter((op) => op !== "CLICK"),
+          "TYPE_TEXT",
+        ),
+      },
+      [],
+    ).kind,
+    "type",
+  );
+});
+
+test("by sight, Jev can say whether the spot is to be typed into", () => {
+  const body = jev.locateRequest({
+    target: "the search box",
+    image,
+    effect: true,
+    typing: true,
+  });
+  assert.deepEqual(Object.keys(body.questions), [
+    "present",
+    "where",
+    "effect",
+    "act",
+  ]);
+  assert.deepEqual(Object.keys(body.questions.act.criteria), ["CLICK", "TYPE"]);
+  assert.equal(
+    jev.locateRequest({ target: "t", image }).questions.act,
+    undefined,
+  );
+  const acts = ["CLICK", "TYPE"];
+  assert.equal(jev.readAct(pick(acts, "TYPE")), "TYPE");
+  assert.equal(jev.readAct(pick(acts, "CLICK")), "CLICK");
+  // An unsure answer is no answer: nothing gets typed on a guess.
+  assert.equal(jev.readAct(pick(acts, "TYPE", 0.55)), null);
+  assert.equal(jev.readAct(undefined), null);
+  assert.equal(jev.readAct({ choice: "PASTE" }), null);
+  assert.equal(jev.readAct(pick(acts, "TYPE", 0.55), NaN), null);
+});
+
+test("a stray quote mark means there is nothing to type", () => {
+  for (const odd of [
+    'set width 5" and put "x" in the box',
+    'he is 5\'11" tall, put "tall" in the box',
+    'resize to 5" by 7" please',
+    'put "a" b" in the box',
+    "put \u201ca \u201cb\u201d c\u201d in the box",
+    'put \u201cabc" in the box',
+    'put "one\u2028two" in the box',
+    'put "one\u2029two" in the box',
+    'put "tab\there" in the box',
+    'put "soft\u00adhyphen" in the box',
+    'put "zero\u200bwidth" in the box',
+  ])
+    assert.equal(jev.quoted(odd), "", odd);
+  // What is kept is kept exactly, spaces and all.
+  assert.equal(jev.quoted('put "  two  spaces " in the box'), "  two  spaces ");
+  assert.equal(jev.quoted("put 'a \"b\" c' in the box"), "");
+  assert.equal(jev.quoted('put "it\'s fine" in the box'), "it's fine");
+  assert.equal(jev.quoted("rock'n'roll and the user's 'x'"), "x");
+  assert.equal(jev.quoted("say 'x'y"), "");
+  assert.equal(jev.quoted("say z'x'"), "");
+  assert.equal(
+    jev.quoted('put "' + "\u00e9".repeat(500) + '" in'),
+    "\u00e9".repeat(500),
+  );
+  // Whether a request tried to quote something at all.
+  assert.equal(jev.quotes('resize to 5" by 7"'), true);
+  assert.equal(jev.quotes("put \u201cx\u201d there"), true);
+  assert.equal(jev.quotes("it's the user's 'thing'"), false);
+  assert.equal(jev.quotes(undefined), false);
+});
+
+test("a wide box is a text field only when asked for one", () => {
+  const present = { type: "noul", noul: 0.95 };
+  const read = (l, t, r, b, options) =>
+    jev.readLocation({ present, where: box(l, t, r, b) }, options);
+  // For a plain click, the rule is as it was: nothing over 0.6 either way.
+  assert.equal(read(0.08, 0.4, 0.92, 0.45), null);
+  assert.equal(read(0.03, 0.02, 0.97, 0.06), null);
+  assert.ok(read(0.2, 0.2, 0.7, 0.7));
+  // For a field: nearly the full width, but about one line high.
+  assert.deepEqual(
+    [
+      read(0.08, 0.4, 0.92, 0.45, { field: true }).x,
+      read(0.08, 0.4, 0.92, 0.45, { field: true }).y,
+    ],
+    [500, 425],
+  );
+  assert.equal(read(0.03, 0.4, 0.98, 0.61, { field: true }), null);
+  assert.equal(read(0.01, 0.4, 0.99, 0.45, { field: true }), null);
+  assert.equal(read(0.2, 0.2, 0.7, 0.7, { field: true }), null);
+  assert.ok(read(0.4, 0.4, 0.6, 0.45, { field: true }));
+});
+
+test("the check knows whether text was typed", () => {
+  const clicked = jev.checkRequest({ goal: "g", image });
+  const typed = jev.checkRequest({ goal: "g", image, typed: true });
+  assert.match(
+    clicked.questions.happened.instructions,
+    /one click was just made/,
+  );
+  assert.match(typed.questions.happened.instructions, /text was just typed/);
+});

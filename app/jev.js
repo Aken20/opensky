@@ -73,10 +73,46 @@ const effectQuestion = ({ role, label }) => ({
   instructions: `A person is about to click the control "${label}" (${role}) in an app. What does that one click itself cause? ${untrusted}`,
 });
 
-function decisionRequest({ goal, items, history, model: id = model }) {
+// Jev can't write, so the only text it can have typed is the one thing the
+// person put in quotes, exactly as they wrote it. There is nothing to type if
+// there are two such things or none, if a quote mark is left over anywhere
+// (as in 5" by 7"), or if the text holds a line break, a tab or an invisible
+// character. A line break would press Enter and a tab would move on. A quote
+// mark right after a letter or number, or right before one, is an inch mark
+// or an apostrophe, not the start or end of a quote.
+const quoteMarks = /["\u201c\u201d]/u;
+function quoted(text) {
+  if (typeof text !== "string") return "";
+  const spans = [
+    ...text.matchAll(
+      /(?<![\p{L}\p{N}])"([^"]*)"(?![\p{L}\p{N}])|\u201c([^\u201d]*)\u201d|(?<![\p{L}\p{N}])'([^']*)'(?![\p{L}\p{N}])/gu,
+    ),
+  ];
+  if (spans.length !== 1) return "";
+  const [span] = spans;
+  const value = span[1] ?? span[2] ?? span[3];
+  const rest =
+    text.slice(0, span.index) + text.slice(span.index + span[0].length);
+  return value.trim() &&
+    value.length <= 500 &&
+    !quoteMarks.test(value) &&
+    !quoteMarks.test(rest) &&
+    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)
+    ? value
+    : "";
+}
+// Whether a request uses double quote marks at all, usable or not.
+const quotes = (text) => typeof text === "string" && quoteMarks.test(text);
+// Offered only where the caller can also find a text field, which the list
+// of controls never holds.
+const typeText =
+  "The request asks for the text in quotes to be typed into a text field. Text fields are never in the list.";
+
+function decisionRequest({ goal, items, history, typing, model: id = model }) {
   const rows = table(items);
   const offered = { ...operations };
   if (!rows.length) delete offered.CLICK;
+  if (typing) offered.TYPE_TEXT = typeText;
   const questions = {
     operation: {
       type: "choice",
@@ -147,9 +183,14 @@ function readDecision(request, answers, items, options = {}) {
   const offered = Object.keys(operations).filter(
     (op) => op !== "CLICK" || rows.length,
   );
+  // Typing counts only in answer to a request that offered it.
+  const asked = request?.questions?.operation?.criteria;
+  if (asked && Object.hasOwn(asked, "TYPE_TEXT")) offered.push("TYPE_TEXT");
   const op = choice(answers?.operation, offered);
   if (!op) return escalate("invalid");
   if (op.confidence < minConfidence) return escalate("unsure");
+  if (op.choice === "TYPE_TEXT")
+    return { kind: "type", confidence: op.confidence };
   if (op.choice === "DONE") return { kind: "done", confidence: op.confidence };
   if (op.choice === "WAIT") return { kind: "wait", confidence: op.confidence };
   if (op.choice === "LOOK") return { kind: "look", confidence: op.confidence };
@@ -204,6 +245,13 @@ function readEffect(answer, min) {
   return effects
     .filter((e) => e !== "none")
     .reduce((a, b) => (p[b] > p[a] ? b : a));
+}
+
+// Whether the spot found by sight is to be clicked or typed into. An unsure
+// answer is no answer: nothing is typed on a guess.
+function readAct(answer, min) {
+  const act = choice(answer, ["CLICK", "TYPE"]);
+  return act && act.confidence >= floor(min, 0.6) ? act.choice : null;
 }
 
 // Finish a click that is waiting for its effect.
@@ -261,7 +309,9 @@ function picture(image) {
 // asks whether the target is in the picture at all.
 // With `effect`, it also asks what clicking that control would cause, since a
 // control found by sight has no name to go by.
-function locateRequest({ target, image, effect, model: id = model }) {
+// With `typing`, it also asks whether that spot is a text field the request
+// wants typed into.
+function locateRequest({ target, image, effect, typing, model: id = model }) {
   const about = `${untrusted} The target is: ${target}`;
   return {
     model: id,
@@ -287,6 +337,18 @@ function locateRequest({ target, image, effect, model: id = model }) {
             },
           }
         : {}),
+      ...(typing
+        ? {
+            act: {
+              type: "choice",
+              criteria: {
+                CLICK: "The request is carried out by clicking this control.",
+                TYPE: "This is a text field, and the request asks for the text in quotes to be typed into it.",
+              },
+              instructions: `What does the request need done at this one spot in the picture? ${about}`,
+            },
+          }
+        : {}),
     },
   };
 }
@@ -302,8 +364,12 @@ function readLocation(answers, options = {}) {
     return null;
   const w = box.right - box.left,
     h = box.bottom - box.top;
-  // A sliver or most of the screen isn't one control.
-  if (w < 0.004 || h < 0.004 || w > 0.6 || h > 0.6) return null;
+  // A sliver or most of the screen isn't one control. A text field can be
+  // nearly as wide as its window, but only about a line high. That shape is
+  // accepted only when a field is what was asked for: for a click it would
+  // take in a whole toolbar and land on whatever is in its middle.
+  const [wide, tall] = options?.field === true ? [0.95, 0.1] : [0.6, 0.6];
+  if (w < 0.004 || h < 0.004 || w > wide || h > tall) return null;
   const confidence = answers.where.confidence;
   // Box may leave confidence out. The presence check then stands alone.
   if (confidence != null && (!share(confidence) || confidence < minConfidence))
@@ -324,7 +390,11 @@ function readLocation(answers, options = {}) {
 // finished?" scored a finished one-click request at about 0.7 when the window
 // was small on a full screen, so the app said it couldn't tell. These two
 // scored 0.89 or more there and 0.16 or less for requests that weren't done.
-function checkRequest({ goal, image, model: id = model }) {
+function checkRequest({ goal, image, typed, model: id = model }) {
+  const done = typed
+    ? "a click was made and text was just typed to do it"
+    : "one click was just made to do it";
+  const that = typed ? "that" : "that click";
   return {
     model: id,
     state: { screen: pictureName, request: goal },
@@ -332,7 +402,7 @@ function checkRequest({ goal, image, model: id = model }) {
     questions: {
       happened: {
         type: "noul",
-        instructions: `A person asked for this, and one click was just made to do it: ${goal}. Is what the picture shows now consistent with that click having worked? ${untrusted}`,
+        instructions: `A person asked for this, and ${done}: ${goal}. Is what the picture shows now consistent with ${that} having worked? ${untrusted}`,
       },
       finished: {
         type: "noul",
@@ -423,6 +493,9 @@ module.exports = {
   locateRequest,
   maxRows,
   model,
+  quoted,
+  quotes,
+  readAct,
   readCheck,
   readDecision,
   readEffect,

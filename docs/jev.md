@@ -40,7 +40,7 @@ Control labels pass through the same filter as today, which drops window titles,
 
 - TypeSafe says picture input and box questions aren't ready for production. They need an opt-in header, and the format can change.
 - A picture must be PNG or JPEG, 280 to 1568 pixels on each side. `fit()` gives the size to scale to.
-- Typing isn't covered. Opensky's control list has no text fields, so a request that needs typing escalates.
+- Typing is limited to text you put in quotes, and only in the app started for sight. [More](#typing)
 - The live results below are single runs on small samples. They show it works, not how reliable it is.
 
 ## Live results
@@ -186,7 +186,7 @@ It clicks once and never a second time on its own, because nothing here can tell
 
 A list can come back empty by accident. About one read in ten of Character Map did. Started this way, that also sends a picture.
 
-Text on your screen is in the picture, and it could be written to mislead Jev. The most that can come of it is one click on the wrong spot, which you are asked about unless you chose never to be asked, and a wrong “Done”. Nothing is typed.
+Text on your screen is in the picture, and it could be written to mislead Jev. The most that can come of it is one click on the wrong spot, which you are asked about unless you chose never to be asked, and a wrong “Done”. If your request has text in quotes, that text could also be typed in the wrong place. Nothing else is ever typed.
 
 **What it sends.** Up to two pictures of your whole shared screen for each request, as JPEGs of at most 1568 pixels on a side, with the words of your request. Everything on that screen is in them. `OPENSKY_JEV=1` never sends a picture.
 
@@ -216,6 +216,50 @@ The new wording alone didn’t fix it. The next try in the app gave the same mes
 | open the history panel                          | 0.09 and 0.13        | 0.05 and 0.06               |
 
 So the second answer moves from run to run and fell on either side of the 0.8 it needed. It now needs 0.5, while the first still needs 0.8, and “Done” needs both. That leaves a wide gap to the requests that weren’t done. These numbers come from one picture of one app, and the new bar hasn’t yet run inside the app.
+
+## Typing
+
+Jev chooses. It can’t write. So the only text it can have typed is text you give it, in quotes:
+
+```
+put "hello world" in the search box
+```
+
+Don’t start the request with the word “type”. `type …` is one of Opensky’s built-in commands. It never reaches Jev, and it types everything after that word, quote marks included, into the window you came from, without asking.
+
+This needs the app started for [finding by sight](#finding-by-sight-in-the-app), because Opensky’s list of controls never holds text fields. Started for names only, or from the command line, nothing is typed.
+
+1. With one thing in quotes, Jev is offered one more choice: this request wants that text typed into a field. If the list is empty, this step is skipped.
+2. Jev is shown the picture and asked four things: whether the field is there, where it is, what clicking it would cause, and whether that spot is to be typed into or only clicked.
+3. If it says “typed into” and is sure, Opensky clicks the field and types your text, as one step. If it says “clicked”, only the click goes out, so `press the "Skip for now" button` doesn’t type anything.
+4. Then the same check as after any click by sight.
+
+**When you are asked.** The click on the field is a click nobody can name, so with “only when it matters” or “every click and keystroke” Opensky asks you about it first, by hand. That question shows the click, not the text. The bar says what will be typed just before. With “every click and keystroke” the typing gets a second question. With “never” neither is asked. The typing is skipped if the click didn’t arrive or the window with the keyboard changed.
+
+What it won’t do:
+
+- **Make up text.** “Put my address in the box” can’t work. There has to be exactly one thing in quotes.
+- **Guess at quote marks.** Two things in quotes, empty quotes, or a quote mark left over anywhere, as in `5" by 7"`, stop the request with “Jev can only type one thing in quotes, on one line.”
+- **Press Enter or Tab.** Text with a line break, a tab or an invisible character in it stops the request the same way. So it can’t send a form. Other keys still act in some places: a letter typed into a program that takes single-key commands does something.
+- **Type on a guess.** If Jev isn’t sure whether the spot is a text field, nothing is done.
+- **Type onto a button.** If the spot is one of the listed controls, it isn’t a text field, and nothing is done.
+- **Type after another step.** Like looking, it happens only as the first thing in a request.
+
+Nothing checks that the spot really is a text field. If the click lands on something that doesn’t take the keyboard, your text goes to whatever had it before. That is the same for any AI that types in Opensky, and the question about the click is your chance to see where it points.
+
+The quoted text goes to TypeSafe as part of your request, in up to three requests. Don’t put a password in it.
+
+**How well it tells the two apart.** On 21 December 2026, on the [sample screenshots](benchmarks/screenshots/) with `jev-1.16.0`:
+
+| Request                                                          | Result                                                    |
+| ---------------------------------------------------------------- | --------------------------------------------------------- |
+| `put "abc123" in the key box`                                    | Typed into, 0.98 sure. The point was inside the key field |
+| `put "abc123" into the API key field`                            | Typed into, 0.96 sure. Inside the field                   |
+| `press the "Skip for now" button`                                | Clicked, 1.0 sure. On the button                          |
+| `open the "Get a key" link`                                      | Clicked, 1.0 sure. On the link                            |
+| `type "hello" in the search box`, on a screen with no search box | Turned away: not there                                    |
+
+The first run turned both key fields away. A text field can be nearly as wide as its window, and a box more than 0.6 of the picture wide counted as “not one control”. Now, only when Jev says the spot is to be typed into, a box may be up to 0.95 wide if it is no more than 0.1 high. For a click the rule is as it was. One run, a handful of requests, one app. Typing hasn’t reached a real window: the tests use a stand-in screen and a stand-in Jev, and none of them runs the click and the typing through the app’s real guard.
 
 ## What’s next
 

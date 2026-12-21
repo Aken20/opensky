@@ -120,6 +120,7 @@ function app({
   at,
   run,
   sight,
+  status = () => {},
   delay = async () => assert.fail("waited before starting"),
 } = {}) {
   const log = {
@@ -139,7 +140,7 @@ function app({
   const callbacks = {
     arm: () => {},
     cancel: () => (log.cancels = (log.cancels ?? 0) + 1),
-    status: () => {},
+    status,
     done: (text) => log.done.push(text),
     error: (message) => log.errors.push(message),
     frame: async () => {
@@ -621,4 +622,234 @@ test("by sight: a stop while the picture is prepared reports nothing", async () 
   await turn;
   assert.deepEqual(log.errors, []);
   assert.deepEqual(log.sent, []);
+});
+
+const acts = ["CLICK", "TYPE"];
+const field = (act = "TYPE", p) => {
+  const reply = found();
+  reply.answers.act = pick(acts, act, p);
+  return reply;
+};
+const withType = [...ops, "TYPE_TEXT"];
+const chooseType = (op = "TYPE_TEXT", target = "1") => ({
+  answers: {
+    operation: pick(withType, op),
+    click_target: pick(["1", "2"], target),
+    effect_1: pick(effects, "none"),
+    effect_2: pick(effects, "none"),
+  },
+});
+const typed = 'put "hello world" in the search box';
+
+test("typing: a click on the field Jev found, then the quoted text, as one step", async () => {
+  const { client, log } = app({
+    sight: true,
+    replies: [chooseType(), field(), checked(0.95)],
+  });
+  await client.ask(typed);
+  assert.deepEqual(log.acts, [
+    {
+      frame: "frame-1",
+      steps: [
+        { action: "click", x: 450, y: 225 },
+        { action: "type", text: "hello world" },
+      ],
+    },
+  ]);
+  assert.doesNotThrow(() => validate(log.acts[0].steps.map((s) => ({ ...s }))));
+  assert.deepEqual(log.done, ["Done"]);
+  // The list was asked first, with typing on offer, and no picture.
+  const [first, locate] = log.sent.map((s) => s.body);
+  assert.ok(first.questions.operation.criteria.TYPE_TEXT);
+  assert.equal(first.assets, undefined);
+  assert.deepEqual(Object.keys(locate.questions), [
+    "present",
+    "where",
+    "effect",
+    "act",
+  ]);
+});
+
+test("typing: with an empty list it goes straight to the picture", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [field(), checked(0.95)],
+  });
+  await client.ask(typed);
+  assert.deepEqual(log.acts[0].steps, [
+    { action: "click", x: 450, y: 225 },
+    { action: "type", text: "hello world" },
+  ]);
+});
+
+test("typing: quotes around a name don't make it type", async () => {
+  // Jev says the spot is to be clicked, so only a click goes out.
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [field("CLICK"), checked(0.95)],
+  });
+  await client.ask('press the "Advanced view" box');
+  assert.deepEqual(log.acts[0].steps, [{ action: "click", x: 450, y: 225 }]);
+});
+
+test("typing: nothing is typed on a guess, without quotes or without sight", async () => {
+  const unsure = app({
+    screens: empty,
+    sight: true,
+    replies: [field("TYPE", 0.55)],
+  });
+  await unsure.client.ask(typed);
+  assert.deepEqual(unsure.log.acts, []);
+  assert.match(unsure.log.errors[0], /Nothing was done/);
+  const missing = found();
+  const noAnswer = app({ screens: empty, sight: true, replies: [missing] });
+  await noAnswer.client.ask(typed);
+  assert.deepEqual(noAnswer.log.acts, []);
+  // No quotes: typing isn't offered, and the picture asks nothing about it.
+  const plain = app({
+    screens: empty,
+    sight: true,
+    replies: [found(), checked(0.95)],
+  });
+  await plain.client.ask("put hello in the search box");
+  assert.equal(plain.log.sent[0].body.questions.act, undefined);
+  assert.deepEqual(plain.log.acts[0].steps, [
+    { action: "click", x: 450, y: 225 },
+  ]);
+  // Started for names only: typing isn't offered at all.
+  const names = app({ replies: [reply("LOOK")] });
+  await names.client.ask(typed);
+  assert.equal(
+    names.log.sent[0].body.questions.operation.criteria.TYPE_TEXT,
+    undefined,
+  );
+  assert.deepEqual(names.log.acts, []);
+});
+
+test("typing: not after a step from the list in the same request", async () => {
+  const { client, log } = app({
+    sight: true,
+    replies: [chooseType("CLICK", "2"), chooseType(), field(), checked(0.9)],
+  });
+  await client.ask('turn on dark mode and put "hi" in the box');
+  assert.equal(log.acts.length, 1);
+  assert.equal(log.pictures, undefined);
+  // Typing isn't even offered once a step has been taken.
+  assert.ok(log.sent[0].body.questions.operation.criteria.TYPE_TEXT);
+  assert.equal(
+    log.sent[1].body.questions.operation.criteria.TYPE_TEXT,
+    undefined,
+  );
+  assert.equal(log.errors.length, 1);
+});
+
+const wide = (act = "TYPE") => {
+  const reply = field(act);
+  reply.answers.where.box = { left: 0.08, top: 0.4, right: 0.92, bottom: 0.45 };
+  return reply;
+};
+
+test("typing: a field as wide as its window is found, a wide thing to click is not", async () => {
+  const typing = app({
+    screens: empty,
+    sight: true,
+    replies: [wide(), checked(0.95)],
+  });
+  await typing.client.ask(typed);
+  assert.deepEqual(typing.log.acts[0].steps, [
+    { action: "click", x: 500, y: 425 },
+    { action: "type", text: "hello world" },
+  ]);
+  const clicking = app({
+    screens: empty,
+    sight: true,
+    replies: [wide("CLICK")],
+  });
+  await clicking.client.ask('press the "File" menu');
+  assert.deepEqual(clicking.log.acts, []);
+  assert.match(clicking.log.errors[0], /Nothing was done/);
+});
+
+test("typing: the text is typed exactly, and the check is told", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [field(), checked(0.95)],
+  });
+  await client.ask('put "  Caf\u00e9  \uff11 " in the name box');
+  assert.equal(log.acts[0].steps[1].text, "  Caf\u00e9  \uff11 ");
+  assert.match(
+    log.sent[1].body.questions.happened.instructions,
+    /text was just typed/,
+  );
+  // Without typing, the picture is asked for a control, as before.
+  const click = app({
+    screens: empty,
+    sight: true,
+    replies: [found(), checked(0.95)],
+  });
+  await click.client.ask("press play");
+  const [locate, check] = click.log.sent.map((s) => s.body);
+  assert.match(
+    locate.questions.where.instructions,
+    /the one control to click next/,
+  );
+  assert.match(
+    check.questions.happened.instructions,
+    /one click was just made/,
+  );
+});
+
+test("typing: not onto a listed control, which is never a text field", async () => {
+  // The box sits on the Save button of the list.
+  const onButton = field();
+  onButton.answers.where.box = {
+    left: 0.1,
+    top: 0.1,
+    right: 0.2,
+    bottom: 0.14,
+  };
+  const { client, log } = app({
+    sight: true,
+    replies: [chooseType(), onButton],
+  });
+  await client.ask(typed);
+  assert.deepEqual(log.acts, []);
+  assert.match(log.errors[0], /isn’t a text field/);
+});
+
+test("typing: quotes that can't be used stop the request instead of clicking", async () => {
+  for (const request of [
+    'put "a" and "b" in the boxes',
+    'put "tab\there" in the box',
+    'resize to 5" by 7"',
+    'put "" in the box',
+  ]) {
+    const { client, log } = app({ screens: empty, sight: true });
+    await client.ask(request);
+    assert.deepEqual(log.sent, [], request);
+    assert.deepEqual(log.acts, []);
+    assert.equal(log.pictures, undefined);
+    assert.match(log.errors[0], /one thing in quotes/);
+  }
+  // Started for names only, quotes are just part of the request.
+  const names = app({ replies: [reply("CLICK", "2"), reply("DONE")] });
+  await names.client.ask('press the "Dark mode" switch and "nothing" else');
+  assert.equal(names.log.acts.length, 1);
+});
+
+test("typing: the person is told what will be typed before it goes out", async () => {
+  const told = [];
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [field(), checked(0.95)],
+    status: (text) => told.push([text, log.acts.length]),
+  });
+  await client.ask(typed);
+  const said = told.find(([text]) => text.includes("hello world"));
+  assert.ok(said, "the text was never shown");
+  assert.equal(said[1], 0);
 });

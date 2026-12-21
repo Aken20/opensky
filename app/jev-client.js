@@ -90,7 +90,11 @@ class JevClient {
   // it boxed. The step then carries no effect, which the app reads as a click
   // nobody can name and asks about by hand, unless the person chose never to
   // be asked. A costly effect is passed on as it is.
-  async bySight(seen, text, view, options, alive) {
+  //
+  // `quote` is the one thing the person put in quotes, if any. Jev then also
+  // says whether the spot is a text field to type that into. If so the click
+  // and the typing go out as one step, and the app asks about them together.
+  async bySight(seen, text, view, options, alive, quote) {
     const copy = async (frame) => {
       const image = await this.sight(frame);
       if (alive() && !image)
@@ -102,21 +106,49 @@ class JevClient {
     const image = await copy(seen.frame);
     if (!image) return;
     this.status("Showing Jev the screen…");
-    const target = `the one control to click next to carry out this request: ${text}`;
+    const target = quote
+      ? `the one control or text field to click next to carry out this request: ${text}`
+      : `the one control to click next to carry out this request: ${text}`;
     const found = await this.send(
-      jev.locateRequest({ target, image, effect: true, model: this.model }),
+      jev.locateRequest({
+        target,
+        image,
+        effect: true,
+        typing: !!quote,
+        model: this.model,
+      }),
       options,
     );
     if (!alive()) return;
-    const at = jev.readLocation(found.answers);
+    const act = quote ? jev.readAct(found.answers?.act) : "CLICK";
+    const typing = act === "TYPE";
+    const at = jev.readLocation(found.answers, { field: typing });
     const effect = jev.readEffect(found.answers?.effect);
     // Here a box needs its own confidence, not only "it's there".
     if (!at || at.confidence == null || !effect)
       return this.fail(
         "Jev couldn’t find that on the screen. Nothing was done.",
       );
+    if (!act)
+      return this.fail(
+        "Jev wasn’t sure whether to type there. Nothing was done.",
+      );
+    // The list never holds a text field. So a spot on a listed control isn't
+    // one, and a click there might not be asked about before the typing.
+    const listed = (item) =>
+      at.x >= item.left &&
+      at.x < item.left + item.w &&
+      at.y >= item.top &&
+      at.y < item.top + item.h;
+    if (typing && seen.items.some(listed))
+      return this.fail(
+        "The spot Jev found is a button or link, which isn’t a text field. Nothing was done.",
+      );
+    // The app's question about the click doesn't show the text, so say it.
     this.status(
-      "Jev found a spot on the screen" +
+      (typing
+        ? `Jev found a text field and will type \u201c${quote}\u201d there`
+        : "Jev found a spot on the screen") +
         (effect === "none" ? "" : ` (${effect})`),
     );
     await seen.act([
@@ -126,6 +158,7 @@ class JevClient {
         y: at.y,
         ...(effect === "none" ? {} : { effect }),
       },
+      ...(typing ? [{ action: "type", text: quote }] : []),
     ]);
     if (!alive()) return;
     this.status("Checking the screen…");
@@ -136,7 +169,12 @@ class JevClient {
     const check = jev.readCheck(
       (
         await this.send(
-          jev.checkRequest({ goal: text, image: next, model: this.model }),
+          jev.checkRequest({
+            goal: text,
+            image: next,
+            typed: typing,
+            model: this.model,
+          }),
           options,
         )
       ).answers,
@@ -144,7 +182,9 @@ class JevClient {
     if (!alive()) return;
     if (check?.happened && check.finished) return this.done("Done");
     this.fail(
-      "Jev clicked once and can’t see that the request is finished. Check the screen.",
+      typing
+        ? "Jev clicked and typed once and can’t see that the request is finished. Check the screen."
+        : "Jev clicked once and can’t see that the request is finished. Check the screen.",
     );
   }
   // The app sends what the microphone hears to every client. This one takes
@@ -166,6 +206,15 @@ class JevClient {
     const options = { key: this.key, signal: turn.signal };
     const history = [];
     const view = new View(this);
+    // Typing needs a text field, which only a picture can find.
+    const canSee = typeof this.sight === "function";
+    const quote = canSee ? jev.quoted(text) : "";
+    // Quote marks it can't use would otherwise turn a typing request into a
+    // plain click on the field, with no word about the text.
+    if (canSee && !quote && jev.quotes(text))
+      return this.fail(
+        "Jev can only type one thing in quotes, on one line. Nothing was done.",
+      );
     let steps = 0,
       waits = 0,
       scrolled;
@@ -190,10 +239,9 @@ class JevClient {
         // Only the app can offer a picture, and only when started for it.
         // And only as the first thing in a request: Jev isn't told what the
         // list steps already did, so by sight it could undo one of them.
-        const sees =
-          typeof this.sight === "function" && !!seen.frame && steps === 0;
+        const sees = canSee && !!seen.frame && steps === 0;
         if (!items.length && sees)
-          return await this.bySight(seen, text, view, options, alive);
+          return await this.bySight(seen, text, view, options, alive, quote);
         if (!items.length)
           return this.fail(
             "Opensky can’t read any controls in this window, so Jev has nothing to choose from.",
@@ -203,6 +251,8 @@ class JevClient {
           goal: text,
           items,
           history,
+          // Only as the first thing in a request, like looking.
+          typing: !!quote && steps === 0,
           model: this.model,
         });
         const { answers } = await this.send(request, options);
@@ -234,8 +284,12 @@ class JevClient {
           decision = read(now);
         }
         if (decision.kind === "done") return this.done("Done");
-        if (decision.kind === "look" && sees)
-          return await this.bySight(seen, text, view, options, alive);
+        if (["look", "type"].includes(decision.kind) && sees)
+          return await this.bySight(seen, text, view, options, alive, quote);
+        if (decision.kind === "type")
+          return this.fail(
+            "Jev can’t type at this point in a request. Nothing more was done.",
+          );
         if (decision.kind === "look")
           return this.fail(
             "The control for this isn’t in the list Opensky can read. Nothing was done.",
