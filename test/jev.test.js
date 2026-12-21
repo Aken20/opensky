@@ -314,6 +314,10 @@ test("the check reads the picture, and an odd reply is no verdict", () => {
     image,
   });
   assert.deepEqual(Object.keys(body.questions), ["happened", "finished"]);
+  // Both questions carry the request, and neither needs a made-up result.
+  for (const q of Object.values(body.questions))
+    assert.match(q.instructions, /turn on dark mode/);
+  assert.match(body.questions.finished.instructions, /nothing left to do/);
   assert.deepEqual(
     jev.readCheck({ happened: { noul: 0.93 }, finished: { noul: 0.4 } }),
     { happened: true, finished: false },

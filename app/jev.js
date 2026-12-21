@@ -319,8 +319,12 @@ function readLocation(answers, options = {}) {
   };
 }
 
-// After a step, ask the picture instead of trusting the model's own "done".
-function checkRequest({ goal, expected, image, model: id = model }) {
+// After a click, ask the picture instead of trusting the model's own "done".
+// The wording matters. An earlier "is every part of the request in the state
+// finished?" scored a finished one-click request at about 0.7 when the window
+// was small on a full screen, so the app said it couldn't tell. These two
+// scored 0.89 or more there and 0.16 or less for requests that weren't done.
+function checkRequest({ goal, image, model: id = model }) {
   return {
     model: id,
     state: { screen: pictureName, request: goal },
@@ -328,11 +332,11 @@ function checkRequest({ goal, expected, image, model: id = model }) {
     questions: {
       happened: {
         type: "noul",
-        instructions: `Does the picture show this result? ${untrusted} Expected result: ${expected}`,
+        instructions: `A person asked for this, and one click was just made to do it: ${goal}. Is what the picture shows now consistent with that click having worked? ${untrusted}`,
       },
       finished: {
         type: "noul",
-        instructions: `Does the picture show that every part of the request in the state is finished? ${untrusted}`,
+        instructions: `Request: ${goal}. Going by the picture, has the whole request been carried out, with nothing left to do? ${untrusted}`,
       },
     },
   };

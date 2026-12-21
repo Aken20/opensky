@@ -136,12 +136,7 @@ class JevClient {
     const check = jev.readCheck(
       (
         await this.send(
-          jev.checkRequest({
-            goal: text,
-            expected: `This request has been carried out: ${text}`,
-            image: next,
-            model: this.model,
-          }),
+          jev.checkRequest({ goal: text, image: next, model: this.model }),
           options,
         )
       ).answers,

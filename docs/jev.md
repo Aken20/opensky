@@ -199,7 +199,11 @@ Text on your screen is in the picture, and it could be written to mislead Jev. T
 | Wrong place accepted                 | None                                                               |
 | Wait for an answer                   | median 342 ms                                                      |
 
-That is one run on eight requests from one app. The loop itself, a click by sight and the check after it, has only run in tests with a stand-in screen and a stand-in Jev. The copy of the picture was made by real Electron from the sample screenshots.
+That is one run on eight requests from one app.
+
+**First real click by sight.** On 21 December 2026, on Windows 11, “press the seven button” was typed with Calculator in front, a window whose controls Opensky can’t read. The app asked first, clicked 7 and a 7 appeared. Then it said “Jev clicked once and can’t see that the request is finished”, which was wrong.
+
+The check’s wording was at fault. On a plain test picture with only Calculator on a full screen, the question “is every part of the request in the state finished?” scored 0.68 to 0.72 for that finished request, under the 0.8 it needs. Reworded to “has the whole request been carried out, with nothing left to do?”, it scored 0.84 and 0.90. Three requests that weren’t done, “press the nine button”, “clear the display” and “press the seven button and then the plus button”, scored 0.04 or less with the new wording, so they still aren’t called done. That is two test pictures of one app. The reworded check hasn’t yet run inside the app.
 
 ## What’s next
 
