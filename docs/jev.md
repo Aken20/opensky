@@ -33,11 +33,11 @@ For most requests, Opensky sends a picture of the screen to a vision model, whic
 
 Everything goes to `https://api.typesafe.ai/v1/systemone`.
 
-| Part           | Sent                                                                                                                                                                             |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Choose         | Your request or the current planned step, up to 128 control roles and labels, the last ten actions, the current app’s name and the names of open and known apps. No picture.      |
-| Find by sight  | A picture of the screen, the target, the request and the actions already done. In the app for a small target, also a close-up of the part of the screen where Jev found it.        |
-| Check by sight | A picture of the screen, the request, the expected result and the actions already done, including the step just taken.                                                          |
+| Part           | Sent                                                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Choose         | Your request or the current planned step, up to 128 control roles and labels, the last ten actions, the current app’s name and the names of open and known apps. No picture.   |
+| Find by sight  | A picture of the screen, the target, the request and the actions already done. In the app for a small target, also a close-up of the part of the screen where Jev found it.    |
+| Check by sight | A picture of the screen, the request, the expected result and the actions already done, including the step just taken.                                                         |
 | Plan first     | Only a longer request goes to the local planner. It receives your request, the names of open and known apps and the current app’s name. Nothing goes to TypeSafe for planning. |
 
 Control labels pass through the same filter as today, which drops window titles, field values and anything that looks like a secret. Jev runs only in TypeSafe's cloud, so this can never be part of “keep it on this computer”. It has to be a connection you choose.
@@ -283,10 +283,10 @@ So the second answer moves from run to run and fell on either side of the 0.8 it
 
 **Switching apps and several steps by sight.** On 21 December 2026, on Windows 11 with Node 24.14.1, I drove the real Opensky desktop app against the hosted `jev-1.16.0` service. These runs used a disposable Opensky profile with review mode “never”, so no approval prompt was exercised. The screen was the real desktop with other app windows behind.
 
-| Request and starting app | What happened |
-| ------------------------ | ------------- |
+| Request and starting app                                       | What happened                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `open Calculator and press seven`, with Character Map in front | Jev chose `SWITCH_APP` to the open Calculator window with confidence 1. The bar showed “Jev chose: switch to Calculator”, the window came to the front, and the next decision read Calculator’s empty control list and chose `LOOK`. Jev found the 7 button on the whole screen (presence 0.94, box confidence 0.89). Opensky clicked it. The check gave 0.51 that the step worked and 0.48 that the goal was done, so it reported **Done**. |
-| `press seven then eight`, with Calculator in front and cleared | Two separate sight clicks in one request. The first found 7 and clicked it. The check gave 0.97 for the step and 0.05 for the goal, so Jev looked again with that click in its history. The second found 8 and clicked it. The final check gave 0.87 and 0.92, so it reported **Done**. The display showed **78**. |
+| `press seven then eight`, with Calculator in front and cleared | Two separate sight clicks in one request. The first found 7 and clicked it. The check gave 0.97 for the step and 0.05 for the goal, so Jev looked again with that click in its history. The second found 8 and clicked it. The final check gave 0.87 and 0.92, so it reported **Done**. The display showed **78**.                                                                                                                           |
 
 Those runs took about 6.6 and 8.6 seconds from submitting the request to “Done”, including screen capture and the checks. The app switching run began with a real foreground Character Map window and ended with Calculator in front. The second run clicked two different buttons through Opensky’s guard.
 
