@@ -2222,9 +2222,12 @@ function connect() {
     // Only Jev asks for this: the controls read for that picture.
     listed: (frame) => guard.listed(frame),
     // Only when the app was started with OPENSKY_JEV=sight: a copy of the
-    // picture small enough for Jev, or nothing if no size fits.
+    // picture sized for Jev, or nothing if no size fits. A close-up, which
+    // Jev asks for through zoom below, is enlarged.
     ...(jev && jevSight(providerEnv)
-      ? { sight: (frame) => jevPicture(nativeImage, frame) }
+      ? {
+          sight: (frame, closeUp) => jevPicture(nativeImage, frame, closeUp),
+        }
       : {}),
     bind: (frame) =>
       bindScreen(frame, {

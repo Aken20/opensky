@@ -94,36 +94,66 @@ class JevClient {
   // `quote` is the one thing the person put in quotes, if any. Jev then also
   // says whether the spot is a text field to type that into. If so the click
   // and the typing go out as one step, and the app asks about them together.
+  //
+  // Where the app can take a close-up, Jev looks twice. On the whole screen
+  // a small control is too small to aim at, so the first look only chooses
+  // the area: it has to say the target is there and box it with confidence,
+  // and nothing else it says is used. The app then cuts that area out of a
+  // new picture, through the one-use binding of the first, and Jev answers
+  // every question again about the close-up. Those answers decide. The point
+  // is mapped back by the app's own View, and the step runs through the
+  // binding of the picture that came with the close-up. A box too big for a
+  // close-up needs none, and the first look decides, as it does when the app
+  // offers no close-up.
   async bySight(seen, text, view, options, alive, quote) {
-    const copy = async (frame) => {
-      const image = await this.sight(frame);
+    const copy = async (frame, closeUp) => {
+      const image = await this.sight(frame, closeUp);
       if (alive() && !image)
         this.fail(
           "Opensky couldn’t prepare a picture for Jev. Nothing was done.",
         );
       return alive() ? image : null;
     };
-    const image = await copy(seen.frame);
-    if (!image) return;
-    this.status("Showing Jev the screen…");
     const target = quote
       ? `the one control or text field to click next to carry out this request: ${text}`
       : `the one control to click next to carry out this request: ${text}`;
-    const found = await this.send(
-      jev.locateRequest({
-        target,
-        image,
-        effect: true,
-        typing: !!quote,
-        model: this.model,
-      }),
-      options,
-    );
-    if (!alive()) return;
-    const act = quote ? jev.readAct(found.answers?.act) : "CLICK";
+    const look = async (frame, closeUp = false) => {
+      const image = await copy(frame, closeUp);
+      if (!image) return null;
+      this.status(
+        closeUp ? "Showing Jev a close-up…" : "Showing Jev the screen…",
+      );
+      const { answers } = await this.send(
+        jev.locateRequest({
+          target,
+          image,
+          effect: true,
+          typing: !!quote,
+          model: this.model,
+        }),
+        options,
+      );
+      return alive() ? (answers ?? {}) : null;
+    };
+    let answers = await look(seen.frame);
+    if (!answers) return;
+    const rough =
+      typeof this.zoom === "function" ? jev.readLocation(answers) : null;
+    const area = rough?.confidence == null ? null : jev.closeUp(rough);
+    let near;
+    if (area) {
+      near = await view.read(alive, area);
+      if (!alive() || !near) return;
+      answers = await look(near.image, true);
+      if (!answers) return;
+    }
+    const act = quote ? jev.readAct(answers.act) : "CLICK";
     const typing = act === "TYPE";
-    const at = jev.readLocation(found.answers, { field: typing });
-    const effect = jev.readEffect(found.answers?.effect);
+    const at = jev.readLocation(answers, {
+      field: typing,
+      ...(near ? { of: view.region } : {}),
+    });
+    const effect = jev.readEffect(answers.effect);
     // Here a box needs its own confidence, not only "it's there".
     if (!at || at.confidence == null || !effect)
       return this.fail(
@@ -133,14 +163,25 @@ class JevClient {
       return this.fail(
         "Jev wasn’t sure whether to type there. Nothing was done.",
       );
+    // A point in a close-up is on the close-up's own grid.
+    const { x, y } = near
+      ? view.resolve([{ action: "click", x: at.x, y: at.y, effect }]).steps[0]
+      : at;
     // The list never holds a text field. So a spot on a listed control isn't
-    // one, and a click there might not be asked about before the typing.
+    // one, and a click there might not be asked about before the typing. The
+    // guard checks the click against the controls of the close-up's picture,
+    // so those count too.
+    const items = [...seen.items];
+    if (near && typing) {
+      items.push(...(await this.listed(near.frame)));
+      if (!alive()) return;
+    }
     const listed = (item) =>
-      at.x >= item.left &&
-      at.x < item.left + item.w &&
-      at.y >= item.top &&
-      at.y < item.top + item.h;
-    if (typing && seen.items.some(listed))
+      x >= item.left &&
+      x < item.left + item.w &&
+      y >= item.top &&
+      y < item.top + item.h;
+    if (typing && items.some(listed))
       return this.fail(
         "The spot Jev found is a button or link, which isn’t a text field. Nothing was done.",
       );
@@ -154,8 +195,8 @@ class JevClient {
     await seen.act([
       {
         action: "click",
-        x: at.x,
-        y: at.y,
+        x,
+        y,
         ...(effect === "none" ? {} : { effect }),
       },
       ...(typing ? [{ action: "type", text: quote }] : []),

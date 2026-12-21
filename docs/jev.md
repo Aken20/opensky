@@ -11,7 +11,7 @@ For most requests, Opensky sends a picture of the screen to a vision model, whic
 [`app/jev.js`](../app/jev.js) brings that to the desktop in three parts:
 
 1. **Choose from the controls an app reports.** Opensky already lists buttons, links, tabs, checkboxes and switches. Jev gets that list, numbered, and answers three questions in one request: which operation comes next, which control to click, and what that click would cause (pay, delete, send and so on). No picture is sent.
-2. **Find by sight when the list is empty.** For a game, a canvas or a remote desktop, Jev gets a picture and draws a box around the target. A second question asks whether the target is in the picture at all, because a box question always returns a place.
+2. **Find by sight when the list is empty.** For a game, a canvas or a remote desktop, Jev gets a picture and draws a box around the target. A second question asks whether the target is in the picture at all, because a box question always returns a place. In the app it then [looks again at a close-up](#finding-by-sight-in-the-app), because a small control is too small to aim at on a picture of the whole screen.
 3. **Check by sight.** After a step, Jev gets a new picture and answers two yes-or-no questions: did the expected result happen, and is the whole request finished.
 
 ## What keeps it safe
@@ -28,11 +28,11 @@ For most requests, Opensky sends a picture of the screen to a vision model, whic
 
 Everything goes to `https://api.typesafe.ai/v1/systemone`.
 
-| Part           | Sent                                                                                    |
-| -------------- | --------------------------------------------------------------------------------------- |
-| Choose         | Your request, up to 128 control roles and labels, and the last ten actions. No picture. |
-| Find by sight  | A picture of the screen and the name of the target.                                     |
-| Check by sight | A picture of the screen, your request and the expected result.                          |
+| Part           | Sent                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Choose         | Your request, up to 128 control roles and labels, and the last ten actions. No picture.                                       |
+| Find by sight  | A picture of the screen and the name of the target. In the app, also a close-up of the part of the screen where Jev found it. |
+| Check by sight | A picture of the screen, your request and the expected result.                                                                |
 
 Control labels pass through the same filter as today, which drops window titles, field values and anything that looks like a secret. Jev runs only in TypeSafe's cloud, so this can never be part of “keep it on this computer”. It has to be a connection you choose.
 
@@ -40,6 +40,7 @@ Control labels pass through the same filter as today, which drops window titles,
 
 - TypeSafe says picture input and box questions aren't ready for production. They need an opt-in header, and the format can change.
 - A picture must be PNG or JPEG, 280 to 1568 pixels on each side. `fit()` gives the size to scale to.
+- A close-up is at most half the screen wide and half the screen high. A control bigger than 0.4 of the screen either way gets no close-up.
 - Typing is limited to text you put in quotes, and only in the app started for sight. [More](#typing)
 - The live results below are single runs on small samples. They show it works, not how reliable it is.
 
@@ -178,9 +179,18 @@ On Windows that is `.\scripts\jev-app.ps1 -Sight`.
 
 Jev still chooses from the list whenever the list has what’s needed, and then no picture is sent. Only when the list is empty, or Jev says the control isn’t in it, does this happen:
 
-1. Opensky makes a smaller copy of its picture of the screen and sends it to TypeSafe with your request. Jev answers whether the control to click is there, where it is and what clicking it would cause.
-2. If Jev is sure enough about the place, Opensky clicks that spot once, through the same checks as any click. Jev’s word that the click is harmless isn’t passed on, because it may be about another control than the one it found. So unless the spot is a listed control with a name, the app treats it as a click nobody can name and asks you first, by hand. With “never” chosen in Settings it doesn’t ask, as for any click.
-3. Opensky takes a new picture and sends that too. Jev says whether your request looks finished. If so, the answer is “Done”. If not, it stops and tells you to check the screen.
+1. Opensky makes a smaller copy of its picture of the screen and sends it to TypeSafe with your request. Jev answers whether the control to click is there and roughly where. This first look only chooses the area.
+2. Opensky takes a close-up of that area: a part of the screen 0.3 of its width and 0.4 of its height, around the spot Jev found. It enlarges the close-up to 1296 pixels on its longer side and sends that too. Jev answers again: whether the control is there, where it is and what clicking it would cause.
+3. If Jev is sure enough about the place in the close-up, Opensky clicks that spot once, through the same checks as any click. Jev’s word that the click is harmless isn’t passed on, because it may be about another control than the one it found. So unless the spot is a listed control with a name, the app treats it as a click nobody can name and asks you first, by hand. With “never” chosen in Settings it doesn’t ask, as for any click.
+4. Opensky takes a new picture of the whole screen and sends that too. Jev says whether your request looks finished. If so, the answer is “Done”. If not, it stops and tells you to check the screen.
+
+**Why it looks twice.** Opensky’s picture of the screen is at most 1440 pixels wide. A small text box is then about 34 by 21 pixels, and Jev’s box around it landed on the label beside it, 10 to 25 pixels off. In the close-up the same text box is three times as large.
+
+**Which look decides.** The close-up does. If Jev says there that the control is missing, or isn’t sure of the place, or what the click would cause can’t be read, nothing is clicked and the request stops with a message. From the first look only two answers count: that the control is there, and a box Jev is sure enough of. Without both there is no close-up and no click. What the first look says about the click’s effect, or about typing, isn’t used.
+
+The close-up is cut with room to spare. The control Jev boxed in the first look has at least 0.05 of the screen on every side of it, which is about three times the largest miss measured. A larger control gets a larger close-up, up to half the screen each way, which is the most Opensky cuts. A control bigger than 0.4 of the screen either way, such as a text field as wide as its window, gets no close-up. It is big enough to aim at, and the first look decides, with one picture fewer.
+
+The close-up is the one Opensky already takes for other AIs that ask to look closer. It comes with a new picture of the whole screen, which must still show the same thing in that area, and the click is checked against that new picture. If the area changed in between, the request stops with “The target changed. Ask again.”
 
 It clicks once and never a second time on its own, because nothing here can tell a switch that just worked from one that still needs pressing. So a request that needs several clicks by sight stops after the first. It also looks only as the first thing in a request. After a step from the list it stops instead, because Jev isn’t told by sight what was already done and could undo it.
 
@@ -188,7 +198,7 @@ A list can come back empty by accident. About one read in ten of Character Map d
 
 Text on your screen is in the picture, and it could be written to mislead Jev. The most that can come of it is one click on the wrong spot, which you are asked about unless you chose never to be asked, and a wrong “Done”. If your request has text in quotes, that text could also be typed in the wrong place. Nothing else is ever typed.
 
-**What it sends.** Up to two pictures of your whole shared screen for each request, as JPEGs of at most 1568 pixels on a side, with the words of your request. Everything on that screen is in them. `OPENSKY_JEV=1` never sends a picture.
+**What it sends.** Up to three pictures for each request, as JPEGs of at most 1568 pixels on a side, with the words of your request: two of your whole shared screen, one before the click and one after, and one close-up of a part of it. Everything on that screen is in them. `OPENSKY_JEV=1` never sends a picture.
 
 **How well it finds things.** On 21 December 2026 I gave `jev-1.16.0` plain requests, not control names, on the [sample screenshots](benchmarks/screenshots/): “start listening”, “turn on slower mouse movement” and so on.
 
@@ -199,7 +209,24 @@ Text on your screen is in the picture, and it could be written to mislead Jev. T
 | Wrong place accepted                 | None                                                               |
 | Wait for an answer                   | median 342 ms                                                      |
 
-That is one run on eight requests from one app.
+That is one run on eight requests from one app. It was made with one look, before the close-up was added, and hasn’t been repeated.
+
+**Aiming at a small control.** On 21 December 2026 I asked `jev-1.16.0` for `put "263A" in the Go to Unicode box` on one test picture, 1440 by 810, that shows only Character Map at its real size and place. The text box is 34 by 21 pixels there. A try is a hit when the spot to click is inside the text box.
+
+| How it looked                                                | Hits     | Wait for Jev                                      |
+| ------------------------------------------------------------ | -------- | ------------------------------------------------- |
+| One look, as before                                          | 0 of 6   | 328 to 344 ms, and 1028 ms for the first request  |
+| Two looks, through the code the app uses                     | 8 of 8   | 616 to 689 ms for both, and 1695 ms for the first |
+| Two looks, same close-up, in a separate script               | 6 of 6   | 309 to 466 ms for the close-up alone              |
+| Two looks, other sizes of close-up, four sizes, 6 tries each | 24 of 24 | 299 to 560 ms for the close-up alone              |
+
+Earlier the same day one look hit 1 time in 9. With two looks every try also said “typed into”, and all eight through the app’s code produced the click and the typing as one step.
+
+The hits are not centred. With the close-up the app uses they landed 1 to 10 pixels inside the left edge of the text box, because Jev’s box in the close-up takes in the end of the label.
+
+How sure Jev was of its box in the close-up, where it needs 0.6: 0.62 to 0.85 over the 14 tries with the close-up the app uses. With three of the four other sizes, 1 or 2 tries in 6 came in under 0.6, at 0.56 to 0.59. Those would have been turned away with nothing clicked. So expect a request now and then to stop with “Jev couldn’t find that on the screen” where a second try works.
+
+That is one picture of one app and one request. The picture was cut and enlarged by a script the way the app does it, not by the app. Nothing was clicked or typed. The close-up hasn’t run inside the app yet.
 
 **First real click by sight.** On 21 December 2026, on Windows 11, “press the seven button” was typed with Calculator in front, a window whose controls Opensky can’t read. The app asked first, clicked 7 and a 7 appeared. Then it said “Jev clicked once and can’t see that the request is finished”, which was wrong.
 
@@ -230,7 +257,7 @@ Don’t start the request with the word “type”. `type …` is one of Opensky
 This needs the app started for [finding by sight](#finding-by-sight-in-the-app), because Opensky’s list of controls never holds text fields. Started for names only, or from the command line, nothing is typed.
 
 1. With one thing in quotes, Jev is offered one more choice: this request wants that text typed into a field. If the list is empty, this step is skipped.
-2. Jev is shown the picture and asked four things: whether the field is there, where it is, what clicking it would cause, and whether that spot is to be typed into or only clicked.
+2. Jev is shown the picture and asked four things: whether the field is there, where it is, what clicking it would cause, and whether that spot is to be typed into or only clicked. Then it is asked the same four things about a [close-up](#finding-by-sight-in-the-app) of that spot, and those answers decide.
 3. If it says “typed into” and is sure, Opensky clicks the field and types your text, as one step. If it says “clicked”, only the click goes out, so `press the "Skip for now" button` doesn’t type anything.
 4. Then the same check as after any click by sight.
 
@@ -242,12 +269,12 @@ What it won’t do:
 - **Guess at quote marks.** Two things in quotes, empty quotes, or a quote mark left over anywhere, as in `5" by 7"`, stop the request with “Jev can only type one thing in quotes, on one line.”
 - **Press Enter or Tab.** Text with a line break, a tab or an invisible character in it stops the request the same way. So it can’t send a form. Other keys still act in some places: a letter typed into a program that takes single-key commands does something.
 - **Type on a guess.** If Jev isn’t sure whether the spot is a text field, nothing is done.
-- **Type onto a button.** If the spot is one of the listed controls, it isn’t a text field, and nothing is done.
+- **Type onto a button.** If the spot is one of the listed controls, it isn’t a text field, and nothing is done. That is checked for the final spot, the one from the close-up.
 - **Type after another step.** Like looking, it happens only as the first thing in a request.
 
 Nothing checks that the spot really is a text field. If the click lands on something that doesn’t take the keyboard, your text goes to whatever had it before. That is the same for any AI that types in Opensky, and the question about the click is your chance to see where it points.
 
-The quoted text goes to TypeSafe as part of your request, in up to three requests. Don’t put a password in it.
+The quoted text goes to TypeSafe as part of your request, in up to four requests. Don’t put a password in it.
 
 **How well it tells the two apart.** On 21 December 2026, on the [sample screenshots](benchmarks/screenshots/) with `jev-1.16.0`:
 
@@ -259,10 +286,11 @@ The quoted text goes to TypeSafe as part of your request, in up to three request
 | `open the "Get a key" link`                                      | Clicked, 1.0 sure. On the link                            |
 | `type "hello" in the search box`, on a screen with no search box | Turned away: not there                                    |
 
-The first run turned both key fields away. A text field can be nearly as wide as its window, and a box more than 0.6 of the picture wide counted as “not one control”. Now, only when Jev says the spot is to be typed into, a box may be up to 0.95 wide if it is no more than 0.1 high. For a click the rule is as it was. One run, a handful of requests, one app. Typing hasn’t reached a real window: the tests use a stand-in screen and a stand-in Jev, and none of them runs the click and the typing through the app’s real guard.
+The first run turned both key fields away. A text field can be nearly as wide as its window, and a box more than 0.6 of the picture wide counted as “not one control”. Now, only when Jev says the spot is to be typed into, a box may be up to 0.95 wide if it is no more than 0.1 high. For a click the rule is as it was. In a close-up the same sizes are measured against the whole screen, and a box that fills more than 0.9 of the close-up either way is turned away. One run, a handful of requests, one app, made with one look. Typing hasn’t reached a real window: the tests use a stand-in screen and a stand-in Jev, and none of them runs the click and the typing through the app’s real guard.
 
 ## What’s next
 
 1. Run it in the desktop app on a spare computer or a virtual one, and time a whole task.
 2. Repeat the live runs enough times to give a hit rate, with real control lists.
 3. Try finding by sight on a real window that reports no controls, and pad a short picture so it fits Jev’s limits.
+4. Try the close-up inside the app, on Character Map’s “Go to Unicode” box and on Calculator, and on a screen that isn’t 16:9.

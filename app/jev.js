@@ -274,10 +274,15 @@ function withEffect(decision, answers, options = {}) {
 
 // Width and height that fit Jev's image limits, or null when no size can, as
 // with a very long strip. The caller resizes the picture to this.
-function fit(width, height) {
+// With `long`, the picture is a close-up: it is brought to that many pixels
+// on its longer side, larger or smaller, so that a small control is big
+// enough for Jev to aim at.
+function fit(width, height, long) {
   if (![width, height].every((n) => Number.isFinite(n) && n > 0)) return null;
+  const enlarge =
+    Number.isInteger(long) && long >= side.min && long <= side.max;
   const scale = Math.min(
-    1,
+    enlarge ? long / Math.max(width, height) : 1,
     side.max / Math.max(width, height),
     Math.sqrt(pixels.max / (width * height)),
   );
@@ -288,6 +293,46 @@ function fit(width, height) {
   const area = size.width * size.height;
   return Math.min(size.width, size.height) >= side.min && area >= pixels.min
     ? size
+    : null;
+}
+
+// A second, closer look. On a picture of the whole screen a small control is
+// a few dozen pixels, and Jev's box around a text field 34 pixels wide landed
+// on the label beside it, 10 to 25 pixels off, in 8 tries of 9. On a cut of
+// the same picture three times as large it was inside the field every time.
+//
+// closeUp() gives the area to cut, on the 0–1000 grid, from the rough box of
+// the first look: 300 wide and 400 high around the middle of the box, moved
+// in at the edges of the screen. On a 16:9 screen that is 0.3 of the width
+// and 0.4 of the height, three times as large once it is `closeUpSide` long.
+// A bigger box gets a bigger area, so that it always has `closeUpMargin` on
+// each side, several times the miss that was measured. The app cuts no area
+// more than 500 wide or high, so a box over 400 gets none, and null is
+// returned: something that big needs no closer look.
+const closeUpSide = 1296;
+const closeUpMargin = 50;
+const closeUpArea = { w: 300, h: 400 };
+function closeUp(at) {
+  const { left, top, w, h } = at ?? {};
+  const span = (start, size, usual) => {
+    if (
+      ![start, size].every(
+        (n) => typeof n === "number" && Number.isFinite(n),
+      ) ||
+      start < 0 ||
+      size <= 0 ||
+      start + size > 1000 + 1e-6
+    )
+      return null;
+    const length = Math.max(usual, Math.ceil(size) + 2 * closeUpMargin);
+    if (length > 500) return null;
+    const from = Math.round(start + size / 2 - length / 2);
+    return [Math.min(1000 - length, Math.max(0, from)), length];
+  };
+  const across = span(left, w, closeUpArea.w);
+  const down = span(top, h, closeUpArea.h);
+  return across && down
+    ? { x: across[0], y: down[0], w: across[1], h: down[1] }
     : null;
 }
 
@@ -369,7 +414,18 @@ function readLocation(answers, options = {}) {
   // accepted only when a field is what was asked for: for a click it would
   // take in a whole toolbar and land on whatever is in its middle.
   const [wide, tall] = options?.field === true ? [0.95, 0.1] : [0.6, 0.6];
-  if (w < 0.004 || h < 0.004 || w > wide || h > tall) return null;
+  // A close-up shows `of`, a part of the screen that many grid units wide
+  // and high. A control is measured against the whole screen there, since
+  // one that is a fifth of the screen fills most of its close-up. It still
+  // can't fill the close-up, which was cut with room around it.
+  const part = (n) => typeof n === "number" && n > 0 && n <= 1000;
+  const of = options?.of;
+  const near = part(of?.w) && part(of?.h);
+  const across = near ? (w * of.w) / 1000 : w,
+    down = near ? (h * of.h) / 1000 : h;
+  if (across < 0.004 || down < 0.004 || across > wide || down > tall)
+    return null;
+  if (near && (w > 0.9 || h > 0.9)) return null;
   const confidence = answers.where.confidence;
   // Box may leave confidence out. The presence check then stands alone.
   if (confidence != null && (!share(confidence) || confidence < minConfidence))
@@ -412,13 +468,14 @@ function checkRequest({ goal, image, typed, model: id = model }) {
   };
 }
 
-// The two answers get their own bars, because they behave differently. Asked
-// six times about one real picture of a finished request, "happened" stayed
-// at 0.93 to 0.95 while "finished" moved between 0.65 and 0.83, on both
-// sides of 0.8. For requests that weren't done they reached 0.25 and 0.08 at
-// most. "Done" needs both.
+// Both answers need 0.5. Asked six times about one real picture of a
+// finished request, "did it work" stayed at 0.93 to 0.95 while "is it all
+// done" moved between 0.65 and 0.83. For requests that weren't done they
+// reached 0.25 and 0.08 at most. A bar of 0.8 called finished requests
+// unfinished about half the time. "Done" needs both. Each bar can still be
+// set on its own.
 function readCheck(answers, options = {}) {
-  const min = floor(options?.min, 0.8);
+  const min = floor(options?.min, 0.5);
   const minFinished = floor(options?.minFinished, 0.5);
   const { happened, finished } = answers ?? {};
   if (!share(happened?.noul) || !share(finished?.noul)) return null;
@@ -484,6 +541,8 @@ async function ask(
 module.exports = {
   ask,
   checkRequest,
+  closeUp,
+  closeUpSide,
   decisionRequest,
   effectRequest,
   effectRows,

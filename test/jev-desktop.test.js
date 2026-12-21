@@ -120,6 +120,7 @@ function app({
   at,
   run,
   sight,
+  zoom,
   status = () => {},
   delay = async () => assert.fail("waited before starting"),
 } = {}) {
@@ -137,6 +138,16 @@ function app({
     at?.(log.pauses, client);
   };
   let shown;
+  // With close-ups on offer the app's pictures have to be real data URLs.
+  const name = (n) =>
+    zoom ? "data:image/jpeg;base64,frame00" + n : "frame-" + n;
+  const take = () => {
+    const frame = name(log.frames.length + 1);
+    const screen = screens[Math.min(log.frames.length, screens.length - 1)];
+    lists.set(frame, controlMap(screen, bounds));
+    log.frames.push(frame);
+    return frame;
+  };
   const callbacks = {
     arm: () => {},
     cancel: () => (log.cancels = (log.cancels ?? 0) + 1),
@@ -144,11 +155,8 @@ function app({
     done: (text) => log.done.push(text),
     error: (message) => log.errors.push(message),
     frame: async () => {
+      const frame = take();
       pause();
-      const frame = "frame-" + (log.frames.length + 1);
-      const screen = screens[Math.min(log.frames.length, screens.length - 1)];
-      lists.set(frame, controlMap(screen, bounds));
-      log.frames.push(frame);
       return frame;
     },
     observe: async (frame) => {
@@ -157,14 +165,35 @@ function app({
     },
     bind: (frame) => {
       let used = false;
-      return async (steps) => {
+      const bound = async (steps) => {
         assert.equal(used, false, "a binding runs once");
         used = true;
         log.acts.push({ frame, steps });
         pause();
         return run ? run(steps) : "";
       };
+      // As in the app: a close-up uses up the binding it was asked through,
+      // and comes with a new picture of the whole screen to bind next.
+      bound.zoom = async (box) => {
+        assert.equal(used, false, "a binding runs once");
+        used = true;
+        (log.zooms ??= []).push({ frame, box });
+        const whole = zoom === "stale" ? null : take();
+        pause();
+        if (!whole) throw Error("Paused · The target changed. Ask again.");
+        const cut = "data:image/jpeg;base64,crop000" + log.zooms.length;
+        return {
+          frame: whole,
+          image: zoom === "blank" ? "" : cut,
+          // The app rounds the cut inwards to whole pixels.
+          region: zoom?.region ?? { ...box },
+          bounds: { width: bounds.width, height: bounds.height },
+        };
+      };
+      return bound;
     },
+    // The app's own line, when it offers close-ups.
+    ...(zoom ? { zoom: (box, _frame, bound) => bound.zoom(box) } : {}),
     listed: async (frame) => {
       pause();
       return frame === shown ? lists.get(frame) : [];
@@ -172,10 +201,11 @@ function app({
     // Only there when the app was started for finding by sight.
     ...(sight
       ? {
-          sight: async (frame) => {
-            pause();
+          sight: async (frame, closeUp) => {
             (log.pictures ??= []).push(frame);
-            return sight === "unusable"
+            if (closeUp) (log.enlarged ??= []).push(frame);
+            pause();
+            return sight === "unusable" || (sight === "no close-up" && closeUp)
               ? null
               : { format: "jpg", base64: "pic-of-" + frame };
           },
@@ -491,6 +521,16 @@ test("the picture for Jev is sized to its limits, or there is none", () => {
   );
   for (const odd of ["", undefined, "file:///c:/secret.png", "frame-1"])
     assert.equal(jevPicture(fake(1280, 800), odd), null);
+  // A close-up is enlarged: 432 by 324 is a 300 by 400 area of the picture.
+  made.length = 0;
+  assert.ok(jevPicture(fake(432, 324), frame, true));
+  assert.deepEqual(made, [{ width: 1296, height: 972 }]);
+  // The whole screen never is, and a close-up no size fits isn't sent.
+  made.length = 0;
+  assert.ok(jevPicture(fake(432, 324), frame));
+  assert.ok(jevPicture(fake(432, 324), frame, "yes"));
+  assert.deepEqual(made, []);
+  assert.equal(jevPicture(fake(1000, 100), frame, true), null);
 });
 
 test("by sight: a click Jev calls harmless still counts as one nobody can name", async () => {
@@ -852,4 +892,455 @@ test("typing: the person is told what will be typed before it goes out", async (
   const said = told.find(([text]) => text.includes("hello world"));
   assert.ok(said, "the text was never shown");
   assert.equal(said[1], 0);
+});
+
+// A close-up of a spot the first look found. Its own grid starts at its top
+// left, so its answer has to be mapped back to the whole screen.
+const close = (
+  box,
+  { noul = 0.95, confidence = 0.9, effect = "none" } = {},
+) => ({
+  answers: {
+    present: { noul },
+    where: { box, confidence },
+    effect: pick(effects, effect),
+  },
+});
+const inMiddle = { left: 0.5, top: 0.2, right: 0.6, bottom: 0.3 };
+const shot = (n) => "data:image/jpeg;base64,frame00" + n;
+const cut = (n) => "data:image/jpeg;base64,crop000" + n;
+
+test("close-up: the click lands where the second look found the target", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    // The first look boxed 400 to 500 across and 200 to 250 down.
+    replies: [
+      found(0.96, "pay"),
+      close(inMiddle, { effect: "send" }),
+      checked(0.95),
+    ],
+  });
+  await client.ask("press play");
+  // 300 by 400 around the middle of that box, (450, 225).
+  const area = { x: 300, y: 25, w: 300, h: 400 };
+  assert.deepEqual(log.zooms, [{ frame: shot(1), box: area }]);
+  // The second look found (550, 250) of the close-up. On the whole screen
+  // that is 300 + 0.55 * 300 across and 25 + 0.25 * 400 down. The click goes
+  // through the picture that came with the close-up, not the first one.
+  assert.deepEqual(log.acts, [
+    {
+      frame: shot(2),
+      steps: [{ action: "click", x: 465, y: 125, effect: "send" }],
+    },
+  ]);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  // Three pictures: the screen, the close-up, and a new one of the screen
+  // for the check. Only the close-up is enlarged.
+  assert.deepEqual(log.pictures, [shot(1), cut(1), shot(3)]);
+  assert.deepEqual(log.enlarged, [cut(1)]);
+  const [first, second, check] = log.sent.map((s) => s.body);
+  assert.deepEqual(first.questions, second.questions);
+  assert.equal(Object.values(second.assets)[0].data_base64, "pic-of-" + cut(1));
+  assert.equal(Object.values(check.assets)[0].data_base64, "pic-of-" + shot(3));
+  assert.equal(log.sent.length, 3);
+});
+
+test("close-up: a harmless click still counts as one nobody can name", async () => {
+  // The first look called it costly. Only the close-up's answer counts.
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [found(0.96, "pay"), close(inMiddle), checked(0.95)],
+  });
+  await client.ask("press play");
+  const [step] = log.acts[0].steps;
+  assert.deepEqual(step, { action: "click", x: 465, y: 125 });
+  assert.equal(cost(step, { item: null }), "unknown");
+  assert.equal(needsHand(step, "unknown", null), true);
+});
+
+const fieldClose = (act = "TYPE", p) => {
+  const reply = close(inMiddle);
+  reply.answers.act = pick(acts, act, p);
+  return reply;
+};
+
+test("close-up: typing goes to the field the second look found", async () => {
+  // The first look took it for something to click. The close-up decides.
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [field("CLICK"), fieldClose(), checked(0.95)],
+  });
+  await client.ask(typed);
+  assert.deepEqual(log.acts, [
+    {
+      frame: shot(2),
+      steps: [
+        { action: "click", x: 465, y: 125 },
+        { action: "type", text: "hello world" },
+      ],
+    },
+  ]);
+  assert.doesNotThrow(() => validate(log.acts[0].steps.map((s) => ({ ...s }))));
+  assert.deepEqual(log.done, ["Done"]);
+  assert.match(log.sent[2].body.questions.happened.instructions, /typed/);
+  // And the other way round: only a click goes out.
+  const button = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [field("TYPE"), fieldClose("CLICK"), checked(0.95)],
+  });
+  await button.client.ask('press the "Advanced view" box');
+  assert.deepEqual(button.log.acts[0].steps, [
+    { action: "click", x: 465, y: 125 },
+  ]);
+});
+
+test("close-up: when the second look doesn't find it, nothing is clicked", async () => {
+  const unsure = (change) => {
+    const reply = fieldClose();
+    change(reply.answers);
+    return reply;
+  };
+  for (const [second, message] of [
+    [close(inMiddle, { noul: 0.3 }), /couldn’t find/],
+    [close(inMiddle, { confidence: 0.4 }), /couldn’t find/],
+    [close(inMiddle, { confidence: null }), /couldn’t find/],
+    [{ answers: {} }, /couldn’t find/],
+    [{}, /couldn’t find/],
+    [unsure((a) => delete a.effect), /couldn’t find/],
+    // Nearly all of the close-up isn't one control.
+    [
+      close({ left: 0.02, top: 0.02, right: 0.98, bottom: 0.3 }),
+      /couldn’t find/,
+    ],
+    [fieldClose("TYPE", 0.55), /whether to type/],
+    [unsure((a) => delete a.act), /whether to type/],
+  ]) {
+    const { client, log } = app({
+      screens: empty,
+      sight: true,
+      zoom: true,
+      // The first look was sure of everything.
+      replies: [field(), second, checked(0.95)],
+    });
+    await client.ask(typed);
+    assert.deepEqual(log.acts, []);
+    assert.deepEqual(log.done, []);
+    assert.equal(log.errors.length, 1);
+    assert.match(log.errors[0], message);
+    assert.match(log.errors[0], /Nothing was done/);
+    // No third picture and no third request.
+    assert.equal(log.sent.length, 2);
+    assert.deepEqual(log.pictures, [shot(1), cut(1)]);
+  }
+});
+
+test("close-up: one that can't be used ends the request once, with no input", async () => {
+  for (const [options, message, sent] of [
+    [{ zoom: "blank" }, /Missing screen image/, 1],
+    [{ zoom: "stale" }, /target changed/, 1],
+    [{ zoom: true, sight: "no close-up" }, /couldn’t prepare a picture/, 1],
+  ]) {
+    const { client, log } = app({
+      screens: empty,
+      sight: true,
+      ...options,
+      replies: [found(), close(inMiddle), checked(0.95)],
+    });
+    await client.ask("press play");
+    assert.deepEqual(log.acts, []);
+    assert.deepEqual(log.done, []);
+    assert.equal(log.errors.length, 1);
+    assert.match(log.errors[0], message);
+    assert.equal(log.sent.length, sent);
+    assert.equal(log.zooms.length, 1);
+  }
+});
+
+test("close-up: the first look only chooses the area", async () => {
+  // What it says about the effect and about typing isn't needed.
+  const bare = found();
+  delete bare.answers.effect;
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [bare, fieldClose(), checked(0.95)],
+  });
+  await client.ask(typed);
+  assert.equal(log.acts[0].steps.length, 2);
+  // But it has to say the target is there, and box it with confidence.
+  // Otherwise there is no close-up, no second picture and no click.
+  const blind = found();
+  blind.answers.where.confidence = null;
+  const weak = found();
+  weak.answers.where.confidence = 0.4;
+  for (const first of [found(0.3), blind, weak, { answers: {} }]) {
+    const none = app({
+      screens: empty,
+      sight: true,
+      zoom: true,
+      replies: [first, close(inMiddle), checked(0.95)],
+    });
+    await none.client.ask("press play");
+    assert.equal(none.log.zooms, undefined);
+    assert.deepEqual(none.log.pictures, [shot(1)]);
+    assert.equal(none.log.sent.length, 1);
+    assert.deepEqual(none.log.acts, []);
+    assert.equal(none.log.errors.length, 1);
+    assert.match(none.log.errors[0], /Nothing was done/);
+  }
+});
+
+test("close-up: a box too big for one is decided by the first look, as before", async () => {
+  // A text field 840 of 1000 wide. No close-up is that wide.
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [wide(), checked(0.95)],
+  });
+  await client.ask(typed);
+  assert.equal(log.zooms, undefined);
+  assert.deepEqual(log.acts, [
+    {
+      frame: shot(1),
+      steps: [
+        { action: "click", x: 500, y: 425 },
+        { action: "type", text: "hello world" },
+      ],
+    },
+  ]);
+  assert.deepEqual(log.pictures, [shot(1), shot(2)]);
+  // A wide thing to click is still turned away.
+  const clicking = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [wide("CLICK")],
+  });
+  await clicking.client.ask('press the "File" menu');
+  assert.equal(clicking.log.zooms, undefined);
+  assert.deepEqual(clicking.log.acts, []);
+});
+
+test("close-up: none, and no picture, for names only or a listed control", async () => {
+  const names = app({ zoom: true, replies: [reply("LOOK")] });
+  await names.client.ask("press play");
+  assert.equal(names.log.zooms, undefined);
+  assert.equal(names.log.pictures, undefined);
+  assert.equal(names.log.sent.length, 1);
+  assert.equal(names.log.sent[0].body.assets, undefined);
+  assert.match(names.log.errors[0], /isn’t in the list/);
+  const none = app({ zoom: true, screens: empty });
+  await none.client.ask("press play");
+  assert.deepEqual(none.log.sent, []);
+  assert.equal(none.log.zooms, undefined);
+  const listed = app({
+    sight: true,
+    zoom: true,
+    replies: [reply("CLICK", "2"), reply("DONE")],
+  });
+  await listed.client.ask("turn on dark mode");
+  assert.equal(listed.log.zooms, undefined);
+  assert.equal(listed.log.pictures, undefined);
+  assert.ok(listed.log.sent.every((s) => !s.body.assets));
+  assert.deepEqual(listed.log.acts, [
+    {
+      frame: shot(1),
+      steps: [{ action: "click", x: 350, y: 120, effect: "none" }],
+    },
+  ]);
+  assert.deepEqual(listed.log.done, ["Done"]);
+});
+
+test("close-up: a stop at any pause ends the turn silently", async () => {
+  for (const [request, script, count] of [
+    // A picture, its list, its copy and a request. The close-up, its copy
+    // and a request. The click. Then a picture, its list, its copy and a
+    // request for the check.
+    ["press play", () => [found(), close(inMiddle), checked(0.95)], 12],
+    // Typing also reads the controls of the close-up's picture.
+    [typed, () => [field(), fieldClose(), checked(0.95)], 13],
+  ]) {
+    const whole = app({
+      screens: empty,
+      sight: true,
+      zoom: true,
+      replies: script(),
+    });
+    await whole.client.ask(request);
+    assert.deepEqual(whole.log.done, ["Done"]);
+    assert.equal(whole.log.pauses, count);
+    for (const stop of ["interrupt", "close"])
+      for (let n = 1; n <= count; n++) {
+        let seen;
+        const { client, log } = app({
+          screens: empty,
+          sight: true,
+          zoom: true,
+          replies: script(),
+          at: (pauses, c) => {
+            if (pauses !== n) return;
+            seen = [
+              log.acts.length,
+              log.sent.length,
+              log.pictures?.length,
+              log.zooms?.length,
+              log.frames.length,
+            ];
+            c[stop]();
+          },
+        });
+        await client.ask(request);
+        const where = stop + " at pause " + n;
+        // No further input, request, picture or close-up.
+        assert.deepEqual(
+          [
+            log.acts.length,
+            log.sent.length,
+            log.pictures?.length,
+            log.zooms?.length,
+            log.frames.length,
+          ],
+          seen,
+          where,
+        );
+        assert.equal(log.pauses, n, where);
+        assert.deepEqual(log.done, [], where);
+        assert.deepEqual(log.errors, [], where);
+      }
+  }
+});
+
+test("close-up: nothing is typed onto a listed control at the final spot", async () => {
+  // Save is listed at 100 to 200 across and 100 to 140 down. The first look
+  // boxed a spot beside it, and the close-up's answer lands on the button:
+  // 25 + 0.5 * 300 = 175 across and 0 + 0.3 * 400 = 120 down.
+  const beside = field();
+  beside.answers.where.box = { left: 0.15, top: 0.15, right: 0.2, bottom: 0.2 };
+  const onSave = fieldClose();
+  onSave.answers.where.box = {
+    left: 0.45,
+    top: 0.25,
+    right: 0.55,
+    bottom: 0.35,
+  };
+  const { client, log } = app({
+    sight: true,
+    zoom: true,
+    replies: [chooseType(), beside, onSave],
+  });
+  await client.ask(typed);
+  assert.deepEqual(log.zooms[0].box, { x: 25, y: 0, w: 300, h: 400 });
+  assert.deepEqual(log.acts, []);
+  assert.match(log.errors[0], /isn’t a text field/);
+  // A control that is listed only for the close-up's picture counts too.
+  const appeared = app({
+    screens: [window(), window(control("a", "Save"))],
+    sight: true,
+    zoom: true,
+    replies: [beside, onSave],
+  });
+  await appeared.client.ask(typed);
+  assert.deepEqual(appeared.log.acts, []);
+  assert.match(appeared.log.errors[0], /isn’t a text field/);
+  // A plain click there is fine: it is one the app can name.
+  const click = app({
+    screens: [window(), window(control("a", "Save"))],
+    sight: true,
+    zoom: true,
+    replies: [beside, onSave, checked(0.95)],
+  });
+  await click.client.ask("press save");
+  assert.deepEqual(click.log.acts[0].steps, [
+    { action: "click", x: 175, y: 120 },
+  ]);
+});
+
+test("close-up: a refused click ends the request without another picture", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [found(), close(inMiddle), checked(0.95)],
+    run: () => {
+      throw Error("Paused · You took control");
+    },
+  });
+  await client.ask("press play");
+  assert.deepEqual(log.errors, ["Paused · You took control"]);
+  assert.deepEqual(log.done, []);
+  assert.equal(log.acts.length, 1);
+  assert.equal(log.sent.length, 2);
+  assert.deepEqual(log.pictures, [shot(1), cut(1)]);
+});
+
+test("close-up: it clicks once, and the check is of the whole screen", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [found(), close(inMiddle), checked(0.2), found(), close(inMiddle)],
+  });
+  await client.ask("press play");
+  assert.equal(log.acts.length, 1);
+  assert.equal(log.zooms.length, 1);
+  assert.deepEqual(log.done, []);
+  assert.match(log.errors[0], /can’t see that the request is finished/);
+  assert.equal(log.sent.length, 3);
+  assert.deepEqual(log.enlarged, [cut(1)]);
+  assert.deepEqual(Object.keys(log.sent[2].body.questions), [
+    "happened",
+    "finished",
+  ]);
+});
+
+test("close-up: the point is mapped through the area the app really cut", async () => {
+  // Asked for 300 to 600 across, the app cut 300.5 to 599.5.
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: { region: { x: 300.5, y: 25, w: 299, h: 400 } },
+    replies: [found(), close(inMiddle), checked(0.95)],
+  });
+  await client.ask("press play");
+  // 300.5 + 0.55 * 299 across.
+  assert.deepEqual(log.acts[0].steps, [{ action: "click", x: 464.95, y: 125 }]);
+  // An area that isn't the one asked for is refused by the app's own check.
+  const other = app({
+    screens: empty,
+    sight: true,
+    zoom: { region: { x: 100, y: 25, w: 300, h: 400 } },
+    replies: [found(), close(inMiddle), checked(0.95)],
+  });
+  await other.client.ask("press play");
+  assert.deepEqual(other.log.acts, []);
+  assert.deepEqual(other.log.errors, ["Invalid region"]);
+  assert.equal(other.log.sent.length, 1);
+});
+
+test("close-up: a control that fills most of its close-up is still one control", async () => {
+  // Two thirds of the close-up across, which is a fifth of the screen.
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [
+      found(),
+      close({ left: 0.2, top: 0.2, right: 0.87, bottom: 0.3 }),
+      checked(0.95),
+    ],
+  });
+  await client.ask("press play");
+  // 300 + 0.535 * 300 across.
+  assert.deepEqual(log.acts[0].steps, [{ action: "click", x: 460.5, y: 125 }]);
 });

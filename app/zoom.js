@@ -164,7 +164,9 @@ class View {
     const prompt = box ? detailPrompt : this.region ? fullPrompt : "";
     this.region = region;
     // Full-screen control hints belong only with full-screen pictures.
-    return { image, prompt, hint: box ? "" : hint };
+    // `frame` is the whole screen this read is bound to. With a close-up it
+    // isn't the picture in `image`. Jev asks for its listed controls by it.
+    return { image, frame, prompt, hint: box ? "" : hint };
   }
 
   resolve(batch) {

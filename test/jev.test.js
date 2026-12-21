@@ -432,7 +432,7 @@ test("an odd threshold falls back to the default instead of opening the gate", (
   );
   assert.deepEqual(
     jev.readCheck(
-      { happened: { noul: 0.5 }, finished: { noul: 0.4 } },
+      { happened: { noul: 0.4 }, finished: { noul: 0.4 } },
       { min: NaN, minFinished: NaN },
     ),
     { happened: false, finished: false },
@@ -556,11 +556,13 @@ test("the two check answers have their own bars", () => {
   // Requests that weren't done: at most 0.25 and 0.08.
   assert.deepEqual(read(0.25, 0.08), { happened: false, finished: false });
   assert.deepEqual(read(0.94, 0.49), { happened: true, finished: false });
-  assert.deepEqual(read(0.79, 0.9), { happened: false, finished: true });
+  assert.deepEqual(read(0.49, 0.9), { happened: false, finished: true });
+  assert.deepEqual(read(0.6, 0.9), { happened: true, finished: true });
   // Each bar can be set, and an odd one falls back.
   assert.equal(read(0.94, 0.65, { minFinished: 0.7 }).finished, false);
   assert.equal(read(0.94, 0.65, { minFinished: NaN }).finished, true);
-  assert.equal(read(0.6, 0.9, { min: 0.5 }).happened, true);
+  assert.equal(read(0.6, 0.9, { min: 0.7 }).happened, false);
+  assert.equal(read(0.3, 0.9, { min: NaN }).happened, false);
 });
 
 test("the text to type is the one thing in quotes, and nothing else", () => {
@@ -725,4 +727,105 @@ test("the check knows whether text was typed", () => {
     /one click was just made/,
   );
   assert.match(typed.questions.happened.instructions, /text was just typed/);
+});
+
+const { validRegion } = require("../app/zoom");
+const rough = (left, top, w, h) => ({ left, top, w, h });
+
+test("the area for a close-up holds the rough box with room to spare", () => {
+  // A small box in the open: 300 by 400 around its middle, (450, 225).
+  assert.deepEqual(jev.closeUp(rough(400, 200, 100, 50)), {
+    x: 300,
+    y: 25,
+    w: 300,
+    h: 400,
+  });
+  // The measured miss was up to 25 pixels of 1440, about 17 on the grid.
+  // The real target is still at least 50 from every edge of the area.
+  const area = jev.closeUp(rough(271, 544, 24, 26));
+  assert.deepEqual(area, { x: 133, y: 357, w: 300, h: 400 });
+  // At the edges of the screen the area moves in instead of shrinking.
+  assert.deepEqual(jev.closeUp(rough(0, 0, 20, 20)), {
+    x: 0,
+    y: 0,
+    w: 300,
+    h: 400,
+  });
+  assert.deepEqual(jev.closeUp(rough(970, 980, 30, 20)), {
+    x: 700,
+    y: 600,
+    w: 300,
+    h: 400,
+  });
+  // A bigger box gets a bigger area, with 50 on each side.
+  assert.deepEqual(jev.closeUp(rough(100, 100, 350.5, 380)), {
+    x: 50,
+    y: 50,
+    w: 451,
+    h: 480,
+  });
+  // The app takes no close-up larger than half the screen each way.
+  assert.equal(jev.closeUp(rough(100, 100, 401, 50)), null);
+  assert.equal(jev.closeUp(rough(100, 100, 50, 401)), null);
+  for (const box of [
+    rough(400, 200, 100, 50),
+    rough(0, 0, 20, 20),
+    rough(970, 980, 30, 20),
+    rough(100, 100, 350.5, 380),
+    rough(599.6, 599.6, 400, 400),
+  ])
+    assert.ok(validRegion(jev.closeUp(box)), JSON.stringify(box));
+  for (const odd of [
+    null,
+    {},
+    rough(NaN, 0, 10, 10),
+    rough(0, 0, -5, 10),
+    rough(990, 0, 20, 10),
+    rough("1", 0, 10, 10),
+  ])
+    assert.equal(jev.closeUp(odd), null);
+});
+
+test("a close-up is enlarged, and still kept to Jev's limits", () => {
+  // 432 by 324 is a 300 by 400 area of a 1440 by 810 picture.
+  assert.deepEqual(jev.fit(432, 324, jev.closeUpSide), {
+    width: 1296,
+    height: 972,
+  });
+  // A sharper screen gives a bigger cut, which is brought to the same size.
+  assert.deepEqual(jev.fit(1152, 864, jev.closeUpSide), {
+    width: 1296,
+    height: 972,
+  });
+  assert.deepEqual(jev.fit(324, 432, jev.closeUpSide), {
+    width: 972,
+    height: 1296,
+  });
+  // No size fits a strip, and an odd length changes nothing.
+  assert.equal(jev.fit(1000, 100, jev.closeUpSide), null);
+  for (const odd of [0, -1, NaN, 5000, "1296", null])
+    assert.deepEqual(jev.fit(432, 324, odd), jev.fit(432, 324));
+  assert.equal(jev.fit(200, 200), null);
+});
+
+test("in a close-up, a control is measured against the whole screen", () => {
+  const answers = (box) => ({
+    present: { noul: 0.95 },
+    where: { box, confidence: 0.9 },
+  });
+  // Two thirds of a close-up that is 0.3 of the screen wide: 0.2 of the screen.
+  const button = answers({ left: 0.2, top: 0.4, right: 0.87, bottom: 0.5 });
+  assert.equal(jev.readLocation(button), null);
+  const at = jev.readLocation(button, { of: { w: 300, h: 400 } });
+  // The point stays on the close-up's own grid. The app maps it back.
+  assert.equal(at.x, 535);
+  assert.equal(at.y, 450);
+  // All of the close-up is still not one control, nor is a sliver of it.
+  const all = answers({ left: 0, top: 0, right: 1, bottom: 1 });
+  assert.equal(jev.readLocation(all, { of: { w: 300, h: 400 } }), null);
+  const sliver = answers({ left: 0.2, top: 0.4, right: 0.21, bottom: 0.5 });
+  assert.equal(jev.readLocation(sliver, { of: { w: 300, h: 400 } }), null);
+  // An odd size is no size: the picture's own measure is used.
+  for (const of of [{ w: 0, h: 400 }, { w: 300 }, { w: 2000, h: 400 }, "x"])
+    assert.equal(jev.readLocation(button, { of }), null);
 });
