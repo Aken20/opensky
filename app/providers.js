@@ -82,9 +82,14 @@ function takeProviderEnvironment(env) {
 // TypeSafe key. The key alone changes nothing. Returns that key, or "".
 // See docs/jev.md.
 const jevLaunch = (settings) => {
-  const key = settings?.OPENSKY_JEV === "1" && settings.TYPESAFE_API_KEY;
+  const key =
+    ["1", "sight"].includes(settings?.OPENSKY_JEV) && settings.TYPESAFE_API_KEY;
   return typeof key === "string" && key.trim() ? key : "";
 };
+// OPENSKY_JEV=sight also lets Jev be shown a picture of the screen when the
+// list of controls is empty or doesn't have what's needed. "1" never does.
+const jevSight = (settings) =>
+  !!jevLaunch(settings) && settings.OPENSKY_JEV === "sight";
 const liveModels = {
   gemini: ["gemini-4-live", "gemini-3.8-live"],
   routerlive: ["google/gemini-3.8-live"],
@@ -336,6 +341,7 @@ function routerModels(data) {
 }
 module.exports = {
   jevLaunch,
+  jevSight,
   takeProviderEnvironment,
   availableKey,
   modelSettings,

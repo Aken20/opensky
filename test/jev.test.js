@@ -509,3 +509,32 @@ test("stopping a request also stops waiting for Jev", async () => {
   );
   assert.equal(seen[0].aborted, true);
 });
+
+test("finding by sight can ask what the click would cause", () => {
+  const plain = jev.locateRequest({ target: "the Play button", image });
+  assert.deepEqual(Object.keys(plain.questions), ["present", "where"]);
+  const body = jev.locateRequest({
+    target: "the Play button",
+    image,
+    effect: true,
+  });
+  assert.deepEqual(Object.keys(body.questions), ["present", "where", "effect"]);
+  assert.deepEqual(Object.keys(body.questions.effect.criteria), effects);
+  assert.match(body.questions.effect.instructions, /the Play button/);
+  // The same reading as for a listed control: a weak "none" isn't harmless.
+  assert.equal(jev.readEffect(pick(effects, "none")), "none");
+  assert.equal(jev.readEffect(pick(effects, "pay")), "pay");
+  assert.equal(
+    jev.readEffect({
+      choice: "none",
+      confidence: 0.5,
+      probabilities: Object.fromEntries(
+        effects.map((e) => [e, e === "none" || e === "send" ? 0.5 : 0]),
+      ),
+    }),
+    "send",
+  );
+  assert.equal(jev.readEffect(undefined), null);
+  assert.equal(jev.readEffect({ choice: "harmless" }), null);
+  assert.equal(jev.readEffect(pick(effects, "none", 0.5), NaN), "pay");
+});

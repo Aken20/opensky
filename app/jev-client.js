@@ -3,13 +3,14 @@
 // which asks the person and sends the input. See docs/jev.md.
 //
 // When Jev is unsure, or the control isn't in the list, the request ends with
-// a message. This never moves on to another model or sends a picture.
+// a message. This never moves on to another model. It sends a picture of the
+// screen only in the app, and only when the app was started for that.
 //
 // The command line has it read the controls itself. The desktop app gives it
 // `listed`, the controls its guard read for a picture of the screen. A step
 // then goes through that picture's one-use binding, so the guard checks the
 // click against the very list Jev chose from. The picture stays on this
-// computer.
+// computer unless the app also gives it `sight`, as bySight() explains.
 const { setTimeout: sleep } = require("node:timers/promises");
 const jev = require("./jev");
 const { controlMap, hit } = require("./controls/map");
@@ -72,7 +73,84 @@ class JevClient {
     const shot = await view.read(alive);
     if (!shot || !alive()) return null;
     const items = await this.listed(shot.image);
-    return { items, act: (steps) => view.act(steps), again: false };
+    return {
+      items,
+      frame: shot.image,
+      act: (steps) => view.act(steps),
+      again: false,
+    };
+  }
+  // The list was empty or didn't have it. Where the app was started for it,
+  // show Jev the picture, click once where it found the target, then look at
+  // the result. It never clicks a second time on its own: nothing here can
+  // tell a toggle that worked from one to press again.
+  //
+  // Jev's word that a click is harmless isn't passed on. Its answers can't
+  // see each other, so "harmless" may be about another control than the one
+  // it boxed. The step then carries no effect, which the app reads as a click
+  // nobody can name and asks about by hand, unless the person chose never to
+  // be asked. A costly effect is passed on as it is.
+  async bySight(seen, text, view, options, alive) {
+    const copy = async (frame) => {
+      const image = await this.sight(frame);
+      if (alive() && !image)
+        this.fail(
+          "Opensky couldn’t prepare a picture for Jev. Nothing was done.",
+        );
+      return alive() ? image : null;
+    };
+    const image = await copy(seen.frame);
+    if (!image) return;
+    this.status("Showing Jev the screen…");
+    const target = `the one control to click next to carry out this request: ${text}`;
+    const found = await this.send(
+      jev.locateRequest({ target, image, effect: true, model: this.model }),
+      options,
+    );
+    if (!alive()) return;
+    const at = jev.readLocation(found.answers);
+    const effect = jev.readEffect(found.answers?.effect);
+    // Here a box needs its own confidence, not only "it's there".
+    if (!at || at.confidence == null || !effect)
+      return this.fail(
+        "Jev couldn’t find that on the screen. Nothing was done.",
+      );
+    this.status(
+      "Jev found a spot on the screen" +
+        (effect === "none" ? "" : ` (${effect})`),
+    );
+    await seen.act([
+      {
+        action: "click",
+        x: at.x,
+        y: at.y,
+        ...(effect === "none" ? {} : { effect }),
+      },
+    ]);
+    if (!alive()) return;
+    this.status("Checking the screen…");
+    const after = await this.see(view, alive);
+    if (!alive() || !after) return;
+    const next = await copy(after.frame);
+    if (!next) return;
+    const check = jev.readCheck(
+      (
+        await this.send(
+          jev.checkRequest({
+            goal: text,
+            expected: `This request has been carried out: ${text}`,
+            image: next,
+            model: this.model,
+          }),
+          options,
+        )
+      ).answers,
+    );
+    if (!alive()) return;
+    if (check?.happened && check.finished) return this.done("Done");
+    this.fail(
+      "Jev clicked once and can’t see that the request is finished. Check the screen.",
+    );
   }
   // The app sends what the microphone hears to every client. This one takes
   // typed requests only.
@@ -114,6 +192,13 @@ class JevClient {
         const seen = await this.see(view, alive);
         if (stopped() || !seen) return;
         const { items } = seen;
+        // Only the app can offer a picture, and only when started for it.
+        // And only as the first thing in a request: Jev isn't told what the
+        // list steps already did, so by sight it could undo one of them.
+        const sees =
+          typeof this.sight === "function" && !!seen.frame && steps === 0;
+        if (!items.length && sees)
+          return await this.bySight(seen, text, view, options, alive);
         if (!items.length)
           return this.fail(
             "Opensky can’t read any controls in this window, so Jev has nothing to choose from.",
@@ -154,6 +239,8 @@ class JevClient {
           decision = read(now);
         }
         if (decision.kind === "done") return this.done("Done");
+        if (decision.kind === "look" && sees)
+          return await this.bySight(seen, text, view, options, alive);
         if (decision.kind === "look")
           return this.fail(
             "The control for this isn’t in the list Opensky can read. Nothing was done.",

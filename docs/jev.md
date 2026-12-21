@@ -1,6 +1,6 @@
 # A fast path with Jev
 
-This is a prototype in this fork. Nothing uses it unless you ask: the [command line](cli.md) with `--provider jev`, or the [desktop app](#in-the-desktop-app) started with `OPENSKY_JEV=1`.
+This is a prototype in this fork. Nothing uses it unless you ask: the [command line](cli.md) with `--provider jev`, or the [desktop app](#in-the-desktop-app) started with `OPENSKY_JEV=1`, or with `OPENSKY_JEV=sight` to let it [look at the screen](#finding-by-sight-in-the-app) too.
 
 ## The idea
 
@@ -150,20 +150,59 @@ export TYPESAFE_API_KEY=...
 OPENSKY_JEV=1 npm start
 ```
 
-The key alone changes nothing, and nothing in Settings changes. Without `OPENSKY_JEV=1` the app behaves as before.
+The key alone changes nothing, and nothing in Settings changes. Without `OPENSKY_JEV` set to `1` or `sight` the app behaves as before.
 
 It works the way the command line does, with three differences:
 
 - **The app’s own checks run the step.** Opensky takes a picture of the screen, reads the controls for it and gives Jev that list. A click then goes through the same checks as a click from any other AI: it asks you when it matters, checks the control again just before input and stops if you take over. So there’s no second read and no wait at the start. A scroll has no such late check, here or with any other AI.
-- **The picture stays on this computer.** The app needs it for those checks. Jev still gets only names.
+- **The picture stays on this computer.** The app needs it for those checks. Jev still gets only names, unless you start the app for [finding by sight](#finding-by-sight-in-the-app).
 - **Typed requests only.** Opening the bar doesn’t start listening. Asking to talk stops with “Jev takes typed requests only.” Built-in commands such as “scroll down” never reach Jev, as with any connection.
 
 Its messages are in English only, and Settings still shows your saved connection while Jev is answering.
 
-This hasn’t run in a real window, and three things are not tested at all: the voice refusal, a Jev step going through the app’s real guard from end to end, and “Carry on” after a pause, which sends Jev a longer request that it may not handle. The tests load the app’s own request handler with a stand-in screen and a stand-in Jev. They show that a typed request reaches Jev with its own key and no saved model, and that without the launch setting the saved connection answers. Separate tests cover the guard’s list and the client’s steps.
+Apart from the one click below, this hasn’t run in a real window, and three things are not tested at all: the voice refusal, a Jev step going through the app’s real guard from end to end, and “Carry on” after a pause, which sends Jev a longer request that it may not handle. The tests load the app’s own request handler with a stand-in screen and a stand-in Jev. They show that a typed request reaches Jev with its own key and no saved model, and that without the launch setting the saved connection answers. Separate tests cover the guard’s list and the client’s steps.
+
+On Windows, [`scripts/jev-app.ps1`](../scripts/jev-app.ps1) reads the key from your user settings and starts the app this way.
+
+**First real click.** On 21 December 2026, on Windows 11, “tick the advanced view box” ticked the box in Character Map through the app. It didn’t ask first: with “only when it matters”, a click that Jev calls harmless on a control whose name isn’t a costly one goes ahead, as it does for any other AI. An earlier try stopped with “can’t read any controls”. The app reads the window you were in before you opened the bar, and that try was probably made from another window.
+
+## Finding by sight in the app
+
+Many windows report no controls. Calculator is one. Started this way, the app lets Jev look instead:
+
+```sh
+OPENSKY_JEV=sight npm start
+```
+
+On Windows that is `.\scripts\jev-app.ps1 -Sight`.
+
+Jev still chooses from the list whenever the list has what’s needed, and then no picture is sent. Only when the list is empty, or Jev says the control isn’t in it, does this happen:
+
+1. Opensky makes a smaller copy of its picture of the screen and sends it to TypeSafe with your request. Jev answers whether the control to click is there, where it is and what clicking it would cause.
+2. If Jev is sure enough about the place, Opensky clicks that spot once, through the same checks as any click. Jev’s word that the click is harmless isn’t passed on, because it may be about another control than the one it found. So unless the spot is a listed control with a name, the app treats it as a click nobody can name and asks you first, by hand. With “never” chosen in Settings it doesn’t ask, as for any click.
+3. Opensky takes a new picture and sends that too. Jev says whether your request looks finished. If so, the answer is “Done”. If not, it stops and tells you to check the screen.
+
+It clicks once and never a second time on its own, because nothing here can tell a switch that just worked from one that still needs pressing. So a request that needs several clicks by sight stops after the first. It also looks only as the first thing in a request. After a step from the list it stops instead, because Jev isn’t told by sight what was already done and could undo it.
+
+A list can come back empty by accident. About one read in ten of Character Map did. Started this way, that also sends a picture.
+
+Text on your screen is in the picture, and it could be written to mislead Jev. The most that can come of it is one click on the wrong spot, which you are asked about unless you chose never to be asked, and a wrong “Done”. Nothing is typed.
+
+**What it sends.** Up to two pictures of your whole shared screen for each request, as JPEGs of at most 1568 pixels on a side, with the words of your request. Everything on that screen is in them. `OPENSKY_JEV=1` never sends a picture.
+
+**How well it finds things.** On 21 December 2026 I gave `jev-1.16.0` plain requests, not control names, on the [sample screenshots](benchmarks/screenshots/): “start listening”, “turn on slower mouse movement” and so on.
+
+| Requests                             | Result                                                             |
+| ------------------------------------ | ------------------------------------------------------------------ |
+| Six whose control was in the picture | Four found, all four in the right place. Two turned away as unsure |
+| Two whose control wasn’t there       | Both turned away, with a presence of 0.01                          |
+| Wrong place accepted                 | None                                                               |
+| Wait for an answer                   | median 342 ms                                                      |
+
+That is one run on eight requests from one app. The loop itself, a click by sight and the check after it, has only run in tests with a stand-in screen and a stand-in Jev. The copy of the picture was made by real Electron from the sample screenshots.
 
 ## What’s next
 
 1. Run it in the desktop app on a spare computer or a virtual one, and time a whole task.
 2. Repeat the live runs enough times to give a hit rate, with real control lists.
-3. Bring finding and checking by sight into the loop, and pad or scale a short picture so it fits Jev’s limits.
+3. Try finding by sight on a real window that reports no controls, and pad a short picture so it fits Jev’s limits.

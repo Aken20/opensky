@@ -67,6 +67,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     takeProviderEnvironment: () => ({}),
     // The TypeSafe key, when the app was started for Jev.
     jevLaunch: () => options.jev ?? "",
+    jevSight: () => options.sight === true,
     availableKey: () => (options.nothingSaved ? undefined : "chatgpt"),
     readKey: () => options.savedKey ?? "",
     modelSettings: () => options.models ?? {},
@@ -407,6 +408,44 @@ test("started for Jev, a typed request goes to Jev and not the saved connection"
   assert.equal(typeof made[0].callbacks.listed, "function");
   assert.equal(made[0].callbacks.model, undefined);
   assert.deepEqual(await made[0].callbacks.listed("no such picture"), []);
+  // Started for names only, it has no way to hand Jev a picture.
+  assert.equal(made[0].callbacks.sight, undefined);
+});
+
+test("only a launch for sight gives Jev a way to get a picture", async (t) => {
+  const made = [];
+  class Jev {
+    constructor(_, callbacks) {
+      made.push(callbacks);
+    }
+    ask() {
+      return Promise.resolve();
+    }
+    fail() {}
+  }
+  const none = class {
+    constructor(_, callbacks) {
+      made.push(callbacks);
+    }
+    ask() {
+      return Promise.resolve();
+    }
+    fail() {}
+  };
+  const sight = loadCommand(t, none, {}, undefined, {
+    jev: "k-test",
+    sight: true,
+    JevClient: Jev,
+  });
+  await sight({}, "Press play");
+  assert.equal(typeof made[0].sight, "function");
+  // The flag for sight without the Jev launch gives no client a picture.
+  const saved = loadCommand(t, none, {}, undefined, {
+    sight: true,
+    JevClient: Jev,
+  });
+  await saved({}, "Press play");
+  assert.equal(made[1].sight, undefined);
 });
 
 test("without that launch, the saved connection answers", async (t) => {

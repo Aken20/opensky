@@ -200,7 +200,7 @@ function effectRequest({ item, model: id = model }) {
 function readEffect(answer, min) {
   if (!choice(answer, effects)) return null;
   const p = answer.probabilities;
-  if (p.none >= min) return "none";
+  if (p.none >= floor(min, 0.6)) return "none";
   return effects
     .filter((e) => e !== "none")
     .reduce((a, b) => (p[b] > p[a] ? b : a));
@@ -259,7 +259,9 @@ function picture(image) {
 
 // Find a target by sight. Box always returns a place, so a second question
 // asks whether the target is in the picture at all.
-function locateRequest({ target, image, model: id = model }) {
+// With `effect`, it also asks what clicking that control would cause, since a
+// control found by sight has no name to go by.
+function locateRequest({ target, image, effect, model: id = model }) {
   const about = `${untrusted} The target is: ${target}`;
   return {
     model: id,
@@ -274,6 +276,17 @@ function locateRequest({ target, image, model: id = model }) {
         type: "box",
         instructions: `Draw a box around this control. ${about}`,
       },
+      ...(effect
+        ? {
+            effect: {
+              type: "choice",
+              criteria: Object.fromEntries(
+                effects.map((e) => [e, effectMeanings[e]]),
+              ),
+              instructions: `A person is about to click this one control in the picture. What does that one click itself cause? ${about}`,
+            },
+          }
+        : {}),
     },
   };
 }
@@ -399,6 +412,7 @@ module.exports = {
   model,
   readCheck,
   readDecision,
+  readEffect,
   readLocation,
   table,
   withEffect,

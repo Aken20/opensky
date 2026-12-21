@@ -5,8 +5,13 @@ const { JevClient } = require("../app/jev-client");
 const { Guard } = require("../app/controls/guard");
 const { Access } = require("../app/controls/platform");
 const { controlMap } = require("../app/controls/map");
-const { effects } = require("../app/controls/cost");
-const { jevLaunch, takeProviderEnvironment } = require("../app/providers");
+const { effects, cost, needsHand } = require("../app/controls/cost");
+const { validate } = require("../app/commands");
+const {
+  jevLaunch,
+  jevSight,
+  takeProviderEnvironment,
+} = require("../app/providers");
 
 const bounds = { x: 0, y: 0, width: 1000, height: 1000 };
 const control = (id, name, x = 100, y = 100) => ({
@@ -109,7 +114,14 @@ const reply = (op, target = "1", effect = "none") => ({
 });
 
 // The app's side: a picture, the controls read for it and a one-use binding.
-function app({ screens = [settings], replies = [], at, run } = {}) {
+function app({
+  screens = [settings],
+  replies = [],
+  at,
+  run,
+  sight,
+  delay = async () => assert.fail("waited before starting"),
+} = {}) {
   const log = {
     sent: [],
     acts: [],
@@ -156,13 +168,25 @@ function app({ screens = [settings], replies = [], at, run } = {}) {
       pause();
       return frame === shown ? lists.get(frame) : [];
     },
+    // Only there when the app was started for finding by sight.
+    ...(sight
+      ? {
+          sight: async (frame) => {
+            pause();
+            (log.pictures ??= []).push(frame);
+            return sight === "unusable"
+              ? null
+              : { format: "jpg", base64: "pic-of-" + frame };
+          },
+        }
+      : {}),
     // The app never lets a client act without a binding.
     act: () => assert.fail("acted outside the binding"),
     bounds: () => assert.fail("read the screen itself"),
   };
   const client = new JevClient("k-test", callbacks, {
     access: { run: () => assert.fail("read the controls itself") },
-    delay: async () => assert.fail("waited before starting"),
+    delay,
     ask: async (body, options) => {
       log.sent.push({ body, options });
       pause();
@@ -267,4 +291,334 @@ test("in the app, sound is ignored instead of breaking a typed request", () => {
   assert.doesNotThrow(() => client.audio(new Uint8Array(4)));
   assert.equal(client.speech, undefined);
   assert.equal(client.voiceReady, undefined);
+});
+
+test("pictures go to Jev only when the app is started for that", () => {
+  const key = "k-test";
+  assert.equal(jevLaunch({ OPENSKY_JEV: "sight", TYPESAFE_API_KEY: key }), key);
+  assert.equal(jevSight({ OPENSKY_JEV: "sight", TYPESAFE_API_KEY: key }), true);
+  for (const env of [
+    { OPENSKY_JEV: "1", TYPESAFE_API_KEY: key },
+    { OPENSKY_JEV: "sight" },
+    { OPENSKY_JEV: "Sight", TYPESAFE_API_KEY: key },
+    { TYPESAFE_API_KEY: key },
+    {},
+  ])
+    assert.equal(jevSight(env), false);
+});
+
+const found = (noul = 0.96, effect = "none") => ({
+  answers: {
+    present: { noul },
+    where: {
+      box: { left: 0.4, top: 0.2, right: 0.5, bottom: 0.25 },
+      confidence: 0.9,
+    },
+    effect: pick(effects, effect),
+  },
+});
+const checked = (finished) => ({
+  answers: { happened: { noul: 0.9 }, finished: { noul: finished } },
+});
+const empty = [window()];
+
+test("without that, an empty or unhelpful list never sends a picture", async () => {
+  const none = app({ screens: empty });
+  await none.client.ask("press play");
+  assert.deepEqual(none.log.sent, []);
+  assert.match(none.log.errors[0], /can’t read any controls/);
+  const unlisted = app({ replies: [reply("LOOK")] });
+  await unlisted.client.ask("press play");
+  assert.equal(unlisted.log.sent.length, 1);
+  assert.equal(unlisted.log.sent[0].body.assets, undefined);
+  assert.match(unlisted.log.errors[0], /isn’t in the list/);
+});
+
+test("by sight: one click where Jev found the target, then a look at the result", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [found(0.96, "send"), checked(0.95)],
+  });
+  await client.ask("press play");
+  // The click goes through the picture Jev was shown.
+  assert.deepEqual(log.acts, [
+    {
+      frame: "frame-1",
+      steps: [{ action: "click", x: 450, y: 225, effect: "send" }],
+    },
+  ]);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  assert.deepEqual(log.pictures, ["frame-1", "frame-2"]);
+  const [locate, check] = log.sent.map((s) => s.body);
+  assert.deepEqual(Object.keys(locate.questions), [
+    "present",
+    "where",
+    "effect",
+  ]);
+  assert.equal(Object.values(locate.assets)[0].data_base64, "pic-of-frame-1");
+  assert.match(locate.questions.where.instructions, /press play/);
+  assert.deepEqual(Object.keys(check.questions), ["happened", "finished"]);
+  assert.equal(Object.values(check.assets)[0].data_base64, "pic-of-frame-2");
+});
+
+test("by sight: a listed control is still chosen from the list, with no picture", async () => {
+  const { client, log } = app({
+    sight: true,
+    replies: [reply("CLICK", "2"), reply("DONE")],
+  });
+  await client.ask("turn on dark mode");
+  assert.equal(log.pictures, undefined);
+  assert.ok(log.sent.every((s) => !s.body.assets));
+  assert.deepEqual(log.done, ["Done"]);
+});
+
+test("by sight: when the list doesn't have it, Jev looks", async () => {
+  const { client, log } = app({
+    sight: true,
+    replies: [reply("LOOK"), found(), checked(0.9)],
+  });
+  await client.ask("press play");
+  assert.equal(log.acts.length, 1);
+  assert.equal(log.acts[0].steps[0].action, "click");
+  assert.deepEqual(log.done, ["Done"]);
+});
+
+test("by sight: no target, no click", async () => {
+  for (const [answer, sight] of [
+    [found(0.3), true],
+    [{ answers: {} }, true],
+    [{ answers: { ...found().answers, effect: undefined } }, true],
+    [found(), "unusable"],
+  ]) {
+    const { client, log } = app({ screens: empty, sight, replies: [answer] });
+    await client.ask("press play");
+    assert.deepEqual(log.acts, []);
+    assert.deepEqual(log.done, []);
+    assert.equal(log.errors.length, 1);
+    assert.match(log.errors[0], /Nothing was done/);
+  }
+});
+
+test("by sight: it clicks once and never again on its own", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [found(), checked(0.2), found(), found()],
+  });
+  await client.ask("press play");
+  assert.equal(log.acts.length, 1);
+  assert.deepEqual(log.done, []);
+  assert.match(log.errors[0], /can’t see that the request is finished/);
+  assert.equal(log.sent.length, 2);
+  // An unreadable check is no verdict either.
+  const odd = app({
+    screens: empty,
+    sight: true,
+    replies: [found(), { answers: {} }],
+  });
+  await odd.client.ask("press play");
+  assert.deepEqual(odd.log.done, []);
+  assert.equal(odd.log.acts.length, 1);
+});
+
+test("by sight: a stop at any pause ends the turn silently", async () => {
+  const script = () => [found(), checked(0.95)];
+  const whole = app({ screens: empty, sight: true, replies: script() });
+  await whole.client.ask("press play");
+  const pauses = whole.log.pauses;
+  // A picture, its list, its copy for Jev and a request, twice, and a click.
+  assert.equal(pauses, 9);
+  for (const stop of ["interrupt", "close"])
+    for (let n = 1; n <= pauses; n++) {
+      let acted;
+      const { client, log } = app({
+        screens: empty,
+        sight: true,
+        replies: script(),
+        at: (count, c) => {
+          if (count !== n) return;
+          acted = log.acts.length;
+          c[stop]();
+        },
+      });
+      await client.ask("press play");
+      const where = stop + " at pause " + n;
+      assert.equal(log.acts.length, acted, where);
+      assert.equal(log.pauses, n, where);
+      assert.deepEqual(log.done, [], where);
+      assert.deepEqual(log.errors, [], where);
+    }
+});
+
+test("the picture for Jev is sized to its limits, or there is none", () => {
+  const { jevPicture } = require("../app/jev-picture");
+  const made = [];
+  const fake = (width, height, bytes = "jpeg") => ({
+    createFromDataURL: () => ({
+      getSize: () => ({ width, height }),
+      resize(size) {
+        made.push(size);
+        return this;
+      },
+      toJPEG: (quality) => Buffer.from(bytes + quality),
+    }),
+  });
+  const frame = "data:image/jpeg;base64,AAAA";
+  assert.deepEqual(jevPicture(fake(1280, 800), frame), {
+    format: "jpg",
+    base64: Buffer.from("jpeg80").toString("base64"),
+  });
+  assert.deepEqual(made, []);
+  assert.ok(jevPicture(fake(3840, 2160), frame));
+  assert.deepEqual(made, [{ width: 1568, height: 882 }]);
+  // Too small, a long strip, an empty result or something that isn't a picture.
+  assert.equal(jevPicture(fake(200, 200), frame), null);
+  assert.equal(jevPicture(fake(8000, 300), frame), null);
+  assert.equal(
+    jevPicture(
+      {
+        createFromDataURL: () => ({
+          getSize: () => ({ width: 1280, height: 800 }),
+          toJPEG: () => Buffer.alloc(0),
+        }),
+      },
+      frame,
+    ),
+    null,
+  );
+  for (const odd of ["", undefined, "file:///c:/secret.png", "frame-1"])
+    assert.equal(jevPicture(fake(1280, 800), odd), null);
+});
+
+test("by sight: a click Jev calls harmless still counts as one nobody can name", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [found(0.96, "none"), checked(0.95)],
+  });
+  await client.ask("press play");
+  const [step] = log.acts[0].steps;
+  // No effect at all, which the app reads as unknown and asks about by hand.
+  assert.deepEqual(step, { action: "click", x: 450, y: 225 });
+  assert.doesNotThrow(() => validate([{ ...step }]));
+  assert.equal(cost(step, { item: null }), "unknown");
+  assert.equal(needsHand(step, "unknown", null), true);
+  // A declared effect is passed on as it is.
+  const paid = app({
+    screens: empty,
+    sight: true,
+    replies: [found(0.96, "pay"), checked(0.95)],
+  });
+  await paid.client.ask("buy it");
+  assert.equal(cost(paid.log.acts[0].steps[0], { item: null }), "pay");
+});
+
+test("by sight: a box Jev gave no confidence for is not clicked", async () => {
+  const unsure = found();
+  unsure.answers.where.confidence = null;
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [unsure],
+  });
+  await client.ask("press play");
+  assert.deepEqual(log.acts, []);
+  assert.match(log.errors[0], /Nothing was done/);
+});
+
+test("by sight: only a missing control brings out the picture", async () => {
+  // Unsure, blocked, nonsense and waiting end as they do without sight.
+  for (const answer of [
+    {
+      answers: {
+        ...reply("CLICK").answers,
+        operation: pick(ops, "CLICK", 0.3),
+      },
+    },
+    reply("BLOCKED"),
+    { answers: {} },
+  ]) {
+    const { client, log } = app({ sight: true, replies: [answer] });
+    await client.ask("press play");
+    assert.equal(log.pictures, undefined);
+    assert.deepEqual(log.acts, []);
+    assert.equal(log.errors.length, 1);
+  }
+  const waiting = app({
+    sight: true,
+    replies: [reply("WAIT"), reply("DONE")],
+    delay: async () => {},
+  });
+  await waiting.client.ask("press play");
+  assert.equal(waiting.log.pictures, undefined);
+});
+
+test("by sight: not after a step from the list in the same request", async () => {
+  // Jev isn't told what it already did, so it could undo it.
+  const { client, log } = app({
+    sight: true,
+    replies: [reply("CLICK", "2"), reply("LOOK"), found(), checked(0.9)],
+  });
+  await client.ask("turn on dark mode and press play");
+  assert.equal(log.acts.length, 1);
+  assert.equal(log.pictures, undefined);
+  assert.match(log.errors[0], /isn’t in the list/);
+});
+
+test("by sight: a refused click ends the request without a second picture", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [found(), checked(0.95)],
+    run: () => {
+      throw Error("Paused · You took control");
+    },
+  });
+  await client.ask("press play");
+  assert.deepEqual(log.errors, ["Paused · You took control"]);
+  assert.deepEqual(log.done, []);
+  assert.equal(log.sent.length, 1);
+  assert.deepEqual(log.pictures, ["frame-1"]);
+});
+
+test("by sight: done needs both the result and the whole request", async () => {
+  for (const [happened, finished, done] of [
+    [0.9, 0.9, true],
+    [0.1, 0.9, false],
+    [0.9, 0.1, false],
+  ]) {
+    const { client, log } = app({
+      screens: empty,
+      sight: true,
+      replies: [
+        found(),
+        {
+          answers: {
+            happened: { noul: happened },
+            finished: { noul: finished },
+          },
+        },
+      ],
+    });
+    await client.ask("press play");
+    assert.deepEqual(log.done, done ? ["Done"] : []);
+  }
+});
+
+test("by sight: a stop while the picture is prepared reports nothing", async () => {
+  let turn;
+  const { client, log } = app({
+    screens: empty,
+    sight: "unusable",
+    at: (count, c) => {
+      // The third pause is the picture being prepared.
+      if (count === 3) c.interrupt();
+    },
+  });
+  turn = client.ask("press play");
+  await turn;
+  assert.deepEqual(log.errors, []);
+  assert.deepEqual(log.sent, []);
 });

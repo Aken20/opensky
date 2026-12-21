@@ -59,11 +59,13 @@ const { WhisperServer } = require("./whisper");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
 const { JevClient } = require("./jev-client");
+const { jevPicture } = require("./jev-picture");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const {
   takeProviderEnvironment,
   jevLaunch,
+  jevSight,
   availableKey,
   modelSettings,
   credentials,
@@ -2219,6 +2221,11 @@ function connect() {
       guard.observe(frame, share && config.shareControls === true),
     // Only Jev asks for this: the controls read for that picture.
     listed: (frame) => guard.listed(frame),
+    // Only when the app was started with OPENSKY_JEV=sight: a copy of the
+    // picture small enough for Jev, or nothing if no size fits.
+    ...(jev && jevSight(providerEnv)
+      ? { sight: (frame) => jevPicture(nativeImage, frame) }
+      : {}),
     bind: (frame) =>
       bindScreen(frame, {
         guard,
