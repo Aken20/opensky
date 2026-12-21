@@ -432,8 +432,8 @@ test("an odd threshold falls back to the default instead of opening the gate", (
   );
   assert.deepEqual(
     jev.readCheck(
-      { happened: { noul: 0.5 }, finished: { noul: 0.5 } },
-      { min: NaN },
+      { happened: { noul: 0.5 }, finished: { noul: 0.4 } },
+      { min: NaN, minFinished: NaN },
     ),
     { happened: false, finished: false },
   );
@@ -541,4 +541,24 @@ test("finding by sight can ask what the click would cause", () => {
   assert.equal(jev.readEffect(undefined), null);
   assert.equal(jev.readEffect({ choice: "harmless" }), null);
   assert.equal(jev.readEffect(pick(effects, "none", 0.5), NaN), "pay");
+});
+
+test("the two check answers have their own bars", () => {
+  const read = (happened, finished, options) =>
+    jev.readCheck(
+      { happened: { noul: happened }, finished: { noul: finished } },
+      options,
+    );
+  // Measured on one picture of a finished request: "happened" stayed at 0.93
+  // to 0.95, "finished" moved between 0.65 and 0.83 from run to run.
+  for (const finished of [0.65, 0.77, 0.83])
+    assert.deepEqual(read(0.94, finished), { happened: true, finished: true });
+  // Requests that weren't done: at most 0.25 and 0.08.
+  assert.deepEqual(read(0.25, 0.08), { happened: false, finished: false });
+  assert.deepEqual(read(0.94, 0.49), { happened: true, finished: false });
+  assert.deepEqual(read(0.79, 0.9), { happened: false, finished: true });
+  // Each bar can be set, and an odd one falls back.
+  assert.equal(read(0.94, 0.65, { minFinished: 0.7 }).finished, false);
+  assert.equal(read(0.94, 0.65, { minFinished: NaN }).finished, true);
+  assert.equal(read(0.6, 0.9, { min: 0.5 }).happened, true);
 });

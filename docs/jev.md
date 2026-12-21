@@ -203,7 +203,19 @@ That is one run on eight requests from one app.
 
 **First real click by sight.** On 21 December 2026, on Windows 11, “press the seven button” was typed with Calculator in front, a window whose controls Opensky can’t read. The app asked first, clicked 7 and a 7 appeared. Then it said “Jev clicked once and can’t see that the request is finished”, which was wrong.
 
-The check’s wording was at fault. On a plain test picture with only Calculator on a full screen, the question “is every part of the request in the state finished?” scored 0.68 to 0.72 for that finished request, under the 0.8 it needs. Reworded to “has the whole request been carried out, with nothing left to do?”, it scored 0.84 and 0.90. Three requests that weren’t done, “press the nine button”, “clear the display” and “press the seven button and then the plus button”, scored 0.04 or less with the new wording, so they still aren’t called done. That is two test pictures of one app. The reworded check hasn’t yet run inside the app.
+The check’s wording was at fault. On a plain test picture with only Calculator on a full screen, the question “is every part of the request in the state finished?” scored 0.68 to 0.72 for that finished request, under the 0.8 it needs. Reworded to “has the whole request been carried out, with nothing left to do?”, it scored 0.84 and 0.90. Three requests that weren’t done, “press the nine button”, “clear the display” and “press the seven button and then the plus button”, scored 0.04 or less with the new wording, so they still aren’t called done. That is two test pictures of one app.
+
+The new wording alone didn’t fix it. The next try in the app gave the same message. A try after that saved what Jev was shown and what it answered: the picture was right, with the 7 on the display, and the answers were 0.95 for “did the click work” and 0.82 for “is the whole request done”. Asking six more times about that same picture gave:
+
+| Request                                         | “Did the click work” | “Is the whole request done” |
+| ----------------------------------------------- | -------------------- | --------------------------- |
+| press the seven button, which was done          | 0.93 to 0.95         | 0.65 to 0.83                |
+| press the seven button and then the plus button | 0.21 and 0.25        | 0.07 and 0.08               |
+| press the nine button                           | 0.07 and 0.08        | 0.06                        |
+| clear the display                               | 0.09 and 0.13        | 0.03                        |
+| open the history panel                          | 0.09 and 0.13        | 0.05 and 0.06               |
+
+So the second answer moves from run to run and fell on either side of the 0.8 it needed. It now needs 0.5, while the first still needs 0.8, and “Done” needs both. That leaves a wide gap to the requests that weren’t done. These numbers come from one picture of one app, and the new bar hasn’t yet run inside the app.
 
 ## What’s next
 

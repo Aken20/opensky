@@ -342,11 +342,20 @@ function checkRequest({ goal, image, model: id = model }) {
   };
 }
 
+// The two answers get their own bars, because they behave differently. Asked
+// six times about one real picture of a finished request, "happened" stayed
+// at 0.93 to 0.95 while "finished" moved between 0.65 and 0.83, on both
+// sides of 0.8. For requests that weren't done they reached 0.25 and 0.08 at
+// most. "Done" needs both.
 function readCheck(answers, options = {}) {
   const min = floor(options?.min, 0.8);
+  const minFinished = floor(options?.minFinished, 0.5);
   const { happened, finished } = answers ?? {};
   if (!share(happened?.noul) || !share(finished?.noul)) return null;
-  return { happened: happened.noul >= min, finished: finished.noul >= min };
+  return {
+    happened: happened.noul >= min,
+    finished: finished.noul >= minFinished,
+  };
 }
 
 // One request, no retries here. The key comes from the main process and stays
