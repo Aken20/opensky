@@ -40,7 +40,14 @@ const {
   whisperLanguage,
 } = require("./languages");
 const { LocalCommands, folders, programs, validate } = require("./commands");
-const { windowsApps, openWindowsApp } = require("./windows-apps");
+const {
+  windowsApps,
+  openWindowsApp,
+  openWindows,
+  focusWindow,
+} = require("./windows-apps");
+const { appChoices, appName, knownFor, knownKeyFor } = require("./jev-apps");
+const { plan: planJev } = require("./jev-plan");
 const Live = require("./realtime");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -1565,6 +1572,119 @@ function programInFront(expected) {
     ? app?.file === expected
     : app?.id.toLowerCase() === expected.toLowerCase();
 }
+// The apps Jev may switch to: open windows by app name, and the apps Opensky
+// already knows how to start. Handles, process names and window titles stay on
+// this computer. The current app isn't offered as somewhere to switch to.
+function jevAppState() {
+  let raw = [];
+  if (windows) {
+    try {
+      raw = openWindows();
+    } catch {
+      raw = [];
+    }
+  }
+  return appChoices(raw, { platform: process.platform, ownPid: process.pid });
+}
+function jevOpenWindows() {
+  if (!windows) return [];
+  let raw = [];
+  try {
+    raw = openWindows();
+  } catch {
+    return [];
+  }
+  return raw
+    .filter((row) => row.pid !== process.pid)
+    .map((row) => ({
+      ...row,
+      name: appName(row.exe),
+      known: knownKeyFor(row.exe),
+    }))
+    .filter((row) => row.name);
+}
+async function jevBringForward(row, signal) {
+  for (let i = 0; i < 25; i++) {
+    signal?.throwIfAborted?.();
+    const now = jevOpenWindows();
+    if (now.some((item) => item.front && item.handle === row.handle)) {
+      // Let the newly raised window paint before its picture is taken.
+      await delay(400);
+      signal?.throwIfAborted?.();
+      return;
+    }
+    focusWindow(row.handle);
+    await delay(80);
+  }
+  throw Error(`Opensky couldn’t bring ${row.name} to the front.`);
+}
+// Bring an open app forward or start a known one, then wait until it is really
+// in front. This sends no keys or clicks. The caller reads the new window.
+async function switchJevApp(id, signal) {
+  if (typeof id !== "string") throw Error("Opensky can’t switch to that app.");
+  signal?.throwIfAborted?.();
+  if (id.startsWith("open:")) {
+    const name = id.slice(5);
+    const row = jevOpenWindows().find((item) => item.name === name);
+    if (!row) throw Error(`Opensky couldn’t find ${name} to switch to.`);
+    return jevBringForward(row, signal);
+  }
+  const known = knownFor(process.platform).find(
+    (app) => "known:" + app.id === id,
+  );
+  if (!known) throw Error("Opensky can’t switch to that app.");
+  const running = jevOpenWindows().find((item) => item.known === known.id);
+  if (running) return jevBringForward(running, signal);
+  const expected = await openProgram(known.id);
+  signal?.throwIfAborted?.();
+  // A cold start can take several seconds. Only read which window is in
+  // front; never start the app again or send input to find out.
+  for (let i = 0; i < 120; i++) {
+    signal?.throwIfAborted?.();
+    const now = jevOpenWindows();
+    const target = now.find((item) => item.known === known.id);
+    if (target?.front) {
+      await delay(400);
+      signal?.throwIfAborted?.();
+      return;
+    }
+    if (target) focusWindow(target.handle);
+    if (
+      !target &&
+      ((expected && programInFront(expected)) ||
+        (known.id === "browser" && now.some((item) => item.front)))
+    ) {
+      await delay(400);
+      signal?.throwIfAborted?.();
+      return;
+    }
+    await delay(80);
+  }
+  throw Error(
+    `Opensky opened ${known.name} but couldn’t confirm it came to the front.`,
+  );
+}
+// A longer request is split first by the small local planning model. It runs
+// on this computer and sees only the request and app names. If no local model
+// is ready, nothing is sent and nothing is done.
+async function planJevRequest(text, { signal } = {}) {
+  let base = process.env.OPENSKY_JEV_PLANNER_URL;
+  if (!base) {
+    if (!onDevice || !onDevice.server?.available?.() || !onDevice.complete())
+      throw Error(
+        "This request is longer than Jev handles alone, and the local planning model isn’t ready. Nothing was done.",
+      );
+    base = await onDevice.start();
+  }
+  signal?.throwIfAborted?.();
+  const state = jevAppState();
+  return planJev(text, {
+    baseUrl: base,
+    apps: state.options.map((app) => app.name),
+    current: state.current,
+    signal,
+  });
+}
 // A browser link, folder or Store app can be handed off without identifying
 // the receiving app. Don't take a screenshot to confirm a local command.
 async function openLocal(name, signal) {
@@ -2221,6 +2341,15 @@ function connect() {
       guard.observe(frame, share && config.shareControls === true),
     // Only Jev asks for this: the controls read for that picture.
     listed: (frame) => guard.listed(frame),
+    // Only Jev asks for these: open apps and known apps, by name only, and
+    // bringing one forward or starting it as a single step.
+    ...(jev
+      ? {
+          apps: () => jevAppState(),
+          switchApp: switchJevApp,
+          plan: planJevRequest,
+        }
+      : {}),
     // Only when the app was started with OPENSKY_JEV=sight: a copy of the
     // picture sized for Jev, or nothing if no size fits. A close-up, which
     // Jev asks for through zoom below, is enlarged.

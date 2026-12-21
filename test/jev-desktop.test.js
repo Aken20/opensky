@@ -121,6 +121,9 @@ function app({
   run,
   sight,
   zoom,
+  apps,
+  switchApp,
+  plan,
   status = () => {},
   delay = async () => assert.fail("waited before starting"),
 } = {}) {
@@ -208,6 +211,35 @@ function app({
             return sight === "unusable" || (sight === "no close-up" && closeUp)
               ? null
               : { format: "jpg", base64: "pic-of-" + frame };
+          },
+        }
+      : {}),
+    // Open apps and known apps, by name only, and the one step that switches.
+    ...(apps
+      ? {
+          apps: async () => {
+            pause();
+            return typeof apps === "function" ? apps(log) : apps;
+          },
+        }
+      : {}),
+    ...(switchApp
+      ? {
+          switchApp: async (id, signal) => {
+            (log.switches ??= []).push(id);
+            pause();
+            return switchApp(id, { log, signal });
+          },
+        }
+      : {}),
+    ...(plan
+      ? {
+          plan: async (text, options) => {
+            (log.plans ??= []).push({ text, signal: options?.signal });
+            pause();
+            return typeof plan === "function"
+              ? plan(text, { log, options })
+              : plan;
           },
         }
       : {}),
@@ -432,11 +464,11 @@ test("by sight: no target, no click", async () => {
   }
 });
 
-test("by sight: it clicks once and never again on its own", async () => {
+test("by sight: a step that didn't work stops without another click", async () => {
   const { client, log } = app({
     screens: empty,
     sight: true,
-    replies: [found(), checked(0.2), found(), found()],
+    replies: [found(), failedCheck(), found(), found()],
   });
   await client.ask("press play");
   assert.equal(log.acts.length, 1);
@@ -452,6 +484,11 @@ test("by sight: it clicks once and never again on its own", async () => {
   await odd.client.ask("press play");
   assert.deepEqual(odd.log.done, []);
   assert.equal(odd.log.acts.length, 1);
+});
+
+// The check says the last step didn't work, even though it looked finished.
+const failedCheck = () => ({
+  answers: { happened: { noul: 0.2 }, finished: { noul: 0.2 } },
 });
 
 test("by sight: a stop at any pause ends the turn silently", async () => {
@@ -596,16 +633,23 @@ test("by sight: only a missing control brings out the picture", async () => {
   assert.equal(waiting.log.pictures, undefined);
 });
 
-test("by sight: not after a step from the list in the same request", async () => {
-  // Jev isn't told what it already did, so it could undo it.
+test("by sight: after a step from the list, with that step in the history", async () => {
   const { client, log } = app({
     sight: true,
-    replies: [reply("CLICK", "2"), reply("LOOK"), found(), checked(0.9)],
+    replies: [reply("CLICK", "2"), reply("LOOK"), found(), checked(0.95)],
   });
   await client.ask("turn on dark mode and press play");
-  assert.equal(log.acts.length, 1);
-  assert.equal(log.pictures, undefined);
-  assert.match(log.errors[0], /isn’t in the list/);
+  assert.equal(log.acts.length, 2);
+  assert.deepEqual(log.acts[1].steps, [{ action: "click", x: 450, y: 225 }]);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  // The second decision and the sight question both know what was done.
+  assert.deepEqual(log.sent[1].body.state.recent_actions, [
+    { action: "click", label: "Dark mode" },
+  ]);
+  assert.deepEqual(log.sent[2].body.state.recent_actions, [
+    { action: "click", label: "Dark mode" },
+  ]);
 });
 
 test("by sight: a refused click ends the request without a second picture", async () => {
@@ -768,21 +812,26 @@ test("typing: nothing is typed on a guess, without quotes or without sight", asy
   assert.deepEqual(names.log.acts, []);
 });
 
-test("typing: not after a step from the list in the same request", async () => {
+test("typing: can come after a step from the list, once", async () => {
   const { client, log } = app({
     sight: true,
-    replies: [chooseType("CLICK", "2"), chooseType(), field(), checked(0.9)],
+    replies: [chooseType("CLICK", "2"), chooseType(), field(), checked(0.95)],
   });
   await client.ask('turn on dark mode and put "hi" in the box');
-  assert.equal(log.acts.length, 1);
-  assert.equal(log.pictures, undefined);
-  // Typing isn't even offered once a step has been taken.
+  assert.equal(log.acts.length, 2);
+  assert.deepEqual(log.acts[1].steps, [
+    { action: "click", x: 450, y: 225 },
+    { action: "type", text: "hi" },
+  ]);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  // Typing is still on offer after the listed click.
   assert.ok(log.sent[0].body.questions.operation.criteria.TYPE_TEXT);
-  assert.equal(
-    log.sent[1].body.questions.operation.criteria.TYPE_TEXT,
-    undefined,
-  );
-  assert.equal(log.errors.length, 1);
+  assert.ok(log.sent[1].body.questions.operation.criteria.TYPE_TEXT);
+  // The sight question is told about the click before it.
+  assert.deepEqual(log.sent[2].body.state.recent_actions, [
+    { action: "click", label: "Dark mode" },
+  ]);
 });
 
 const wide = (act = "TYPE") => {
@@ -834,11 +883,11 @@ test("typing: the text is typed exactly, and the check is told", async () => {
   const [locate, check] = click.log.sent.map((s) => s.body);
   assert.match(
     locate.questions.where.instructions,
-    /the one control to click next/,
+    /the next control to click to carry out/,
   );
   assert.match(
     check.questions.happened.instructions,
-    /one click was just made/,
+    /One click was just made as one step/,
   );
 });
 
@@ -1284,12 +1333,18 @@ test("close-up: a refused click ends the request without another picture", async
   assert.deepEqual(log.pictures, [shot(1), cut(1)]);
 });
 
-test("close-up: it clicks once, and the check is of the whole screen", async () => {
+test("close-up: a step the check says didn't work stops after one click", async () => {
   const { client, log } = app({
     screens: empty,
     sight: true,
     zoom: true,
-    replies: [found(), close(inMiddle), checked(0.2), found(), close(inMiddle)],
+    replies: [
+      found(),
+      close(inMiddle),
+      failedCheck(),
+      found(),
+      close(inMiddle),
+    ],
   });
   await client.ask("press play");
   assert.equal(log.acts.length, 1);
@@ -1302,6 +1357,48 @@ test("close-up: it clicks once, and the check is of the whole screen", async () 
     "happened",
     "finished",
   ]);
+});
+
+test("close-up: after one step worked, it looks again and can click again", async () => {
+  const second = found();
+  second.answers.where.box = {
+    left: 0.6,
+    top: 0.5,
+    right: 0.7,
+    bottom: 0.55,
+  };
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    zoom: true,
+    replies: [
+      found(),
+      close(inMiddle),
+      checked(0.2),
+      second,
+      close(inMiddle),
+      checked(0.95),
+    ],
+  });
+  await client.ask("press seven and then plus");
+  assert.equal(log.acts.length, 2);
+  assert.equal(log.zooms.length, 2);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  assert.equal(log.sent.length, 6);
+  // The first check knows what was just done.
+  assert.deepEqual(log.sent[2].body.state.recent_actions, [
+    { action: "click", label: "the spot found by sight" },
+  ]);
+  assert.match(
+    log.sent[2].body.questions.finished.instructions,
+    /press seven and then plus/,
+  );
+  // The second look sees the first click in its history.
+  assert.deepEqual(log.sent[3].body.state.recent_actions, [
+    { action: "click", label: "the spot found by sight" },
+  ]);
+  assert.equal(log.sent[4].body.state.recent_actions.length, 1);
 });
 
 test("close-up: the point is mapped through the area the app really cut", async () => {
@@ -1343,4 +1440,363 @@ test("close-up: a control that fills most of its close-up is still one control",
   await client.ask("press play");
   // 300 + 0.535 * 300 across.
   assert.deepEqual(log.acts[0].steps, [{ action: "click", x: 460.5, y: 125 }]);
+});
+
+// A reply when the app list is offered. The offered operation names include
+// SWITCH_APP; app_target names one of the offered app identifiers.
+const appOps = [...ops, "SWITCH_APP"];
+const switchReply = (apps, target, p = 0.95) => ({
+  answers: {
+    operation: pick(appOps, "SWITCH_APP", p),
+    app_target: pick(
+      apps.map((app) => app.id),
+      target,
+      p,
+    ),
+  },
+});
+
+test("apps: Jev switches to Calculator as one step, then presses seven by sight", async () => {
+  const options = [
+    { id: "open:Calculator", name: "Calculator" },
+    { id: "known:notes", name: "Notes" },
+  ];
+  const statuses = [];
+  const events = [];
+  const { client, log } = app({
+    screens: [settings, empty],
+    sight: true,
+    status: (text) => {
+      statuses.push(text);
+      events.push(text);
+    },
+    apps: (log) =>
+      log.switches?.length
+        ? {
+            current: "Calculator",
+            options: [{ id: "known:notes", name: "Notes" }],
+          }
+        : { current: "Notes", options },
+    switchApp: (id) => {
+      assert.equal(id, "open:Calculator");
+      events.push("SWITCH:" + id);
+    },
+    replies: [
+      switchReply(options, "open:Calculator"),
+      {
+        answers: {
+          operation: pick(
+            [
+              "SCROLL_DOWN",
+              "SCROLL_UP",
+              "WAIT",
+              "LOOK",
+              "SWITCH_APP",
+              "DONE",
+              "BLOCKED",
+            ],
+            "LOOK",
+          ),
+        },
+      },
+      found(),
+      checked(0.95),
+    ],
+  });
+  await client.ask("open Calculator and press seven");
+  assert.deepEqual(log.switches, ["open:Calculator"]);
+  // The switch is announced before it happens.
+  assert.ok(statuses.includes("Jev chose: switch to Calculator"));
+  assert.ok(
+    events.indexOf("Jev chose: switch to Calculator") <
+      events.indexOf("SWITCH:open:Calculator"),
+  );
+  assert.deepEqual(log.acts, [
+    { frame: "frame-2", steps: [{ action: "click", x: 450, y: 225 }] },
+  ]);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  const first = log.sent[0].body;
+  assert.ok(first.questions.operation.criteria.SWITCH_APP);
+  assert.deepEqual(Object.values(first.questions.app_target.criteria), [
+    "Calculator",
+    "Notes",
+  ]);
+  assert.equal(first.state.current_app, "Notes");
+  assert.deepEqual(first.state.apps, [
+    { name: "Calculator", open: true },
+    { name: "Notes", open: false },
+  ]);
+  // After the switch the new window is read. Its empty control list can still
+  // choose LOOK, and the switch is in the history of the next questions.
+  const second = log.sent[1].body;
+  assert.equal(second.state.current_app, "Calculator");
+  assert.deepEqual(second.state.recent_actions, [
+    { action: "switch", label: "Calculator" },
+  ]);
+  assert.equal(second.questions.operation.criteria.CLICK, undefined);
+  assert.deepEqual(log.sent[2].body.state.recent_actions, [
+    { action: "switch", label: "Calculator" },
+  ]);
+  assert.deepEqual(log.sent[3].body.state.recent_actions, [
+    { action: "switch", label: "Calculator" },
+    { action: "click", label: "the spot found by sight", app: "Calculator" },
+  ]);
+});
+
+test("apps: a switch that fails ends the request without input", async () => {
+  const options = [
+    { id: "known:excel", name: "Excel" },
+    { id: "known:word", name: "Word" },
+  ];
+  const { client, log } = app({
+    apps: { current: "Notes", options },
+    switchApp: () => {
+      throw Error("Could not open Excel.");
+    },
+    replies: [switchReply(options, "known:excel")],
+  });
+  await client.ask("open Excel");
+  assert.deepEqual(log.switches, ["known:excel"]);
+  assert.deepEqual(log.acts, []);
+  assert.deepEqual(log.done, []);
+  assert.deepEqual(log.errors, ["Could not open Excel."]);
+});
+
+test("by sight: after one step worked, Jev looks again with that step in history", async () => {
+  const second = found();
+  second.answers.where.box = {
+    left: 0.6,
+    top: 0.5,
+    right: 0.7,
+    bottom: 0.55,
+  };
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [found(), checked(0.2), second, checked(0.95)],
+  });
+  await client.ask("press seven and then plus");
+  assert.deepEqual(
+    log.acts.map((entry) => entry.steps),
+    [
+      [{ action: "click", x: 450, y: 225 }],
+      [{ action: "click", x: 650, y: 525 }],
+    ],
+  );
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  assert.equal(log.sent.length, 4);
+  // The check after the first click, the next sight question and the last
+  // check all carry the actions already done.
+  assert.deepEqual(log.sent[1].body.state.recent_actions, [
+    { action: "click", label: "the spot found by sight" },
+  ]);
+  assert.equal(log.sent[2].body.state.request, "press seven and then plus");
+  assert.deepEqual(log.sent[2].body.state.recent_actions, [
+    { action: "click", label: "the spot found by sight" },
+  ]);
+  assert.deepEqual(log.sent[3].body.state.recent_actions, [
+    { action: "click", label: "the spot found by sight" },
+    { action: "click", label: "the spot found by sight" },
+  ]);
+});
+
+test("by sight: the same spot is not clicked a third time in a row", async () => {
+  const { client, log } = app({
+    screens: empty,
+    sight: true,
+    replies: [
+      found(),
+      checked(0.2),
+      found(),
+      checked(0.2),
+      found(),
+      checked(0.95),
+    ],
+  });
+  await client.ask("press seven over and over");
+  assert.equal(log.acts.length, 2);
+  assert.deepEqual(log.done, []);
+  assert.match(log.errors[0], /same spot three times in a row/);
+  assert.equal(log.sent.length, 5);
+});
+
+test("typing: the one quoted text is offered only once across sight steps", async () => {
+  const { client, log } = app({
+    screens: [empty, settings],
+    sight: true,
+    replies: [field(), checked(0.2), reply("DONE")],
+  });
+  await client.ask(typed);
+  assert.equal(log.acts.length, 1);
+  assert.deepEqual(log.acts[0].steps, [
+    { action: "click", x: 450, y: 225 },
+    { action: "type", text: "hello world" },
+  ]);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  // After the text went out, the next decision no longer offers typing.
+  assert.equal(
+    log.sent[2].body.questions.operation.criteria.TYPE_TEXT,
+    undefined,
+  );
+  assert.deepEqual(log.sent[2].body.state.recent_actions, [
+    { action: "click", label: "the spot found by sight" },
+    { action: "type", label: "the quoted text" },
+  ]);
+});
+
+test("planner: a short request is left to Jev and never planned", async () => {
+  const { client, log } = app({
+    plan: () => assert.fail("planned a short request"),
+    replies: [reply("DONE")],
+  });
+  await client.ask("save");
+  assert.deepEqual(log.plans, undefined);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+});
+
+test("planner: a longer request is split first, then Jev does each step", async () => {
+  const longRequest =
+    "Open Calculator, clear it with the C button, then press one, two, three, plus, four, five, six, and equals.";
+  const options = [
+    { id: "open:Calculator", name: "Calculator" },
+    { id: "known:notes", name: "Notes" },
+  ];
+  const noClick = appOps.filter((op) => op !== "CLICK");
+  const statuses = [];
+  const { client, log } = app({
+    screens: [settings, empty],
+    sight: true,
+    status: (text) => statuses.push(text),
+    apps: (log) => ({
+      current: log.switches?.length ? "Calculator" : "Notes",
+      options,
+    }),
+    switchApp: (id) => assert.equal(id, "open:Calculator"),
+    plan: (text) => {
+      assert.equal(text, longRequest);
+      return { steps: ["Open Calculator", "Press seven", "Press eight"] };
+    },
+    replies: [
+      switchReply(options, "open:Calculator"),
+      { answers: { operation: pick(noClick, "DONE") } },
+      { answers: { operation: pick(noClick, "LOOK") } },
+      found(),
+      checked(0.95),
+      { answers: { operation: pick(noClick, "LOOK") } },
+      found(),
+      checked(0.95),
+    ],
+  });
+  await client.ask(longRequest);
+  assert.equal(log.plans.length, 1);
+  assert.equal(log.plans[0].text, longRequest);
+  assert.ok(log.plans[0].signal instanceof AbortSignal);
+  assert.deepEqual(log.switches, ["open:Calculator"]);
+  assert.equal(log.acts.length, 2);
+  // The whole request reports Done once, after every planned step.
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  assert.ok(statuses.includes("Planning the request…"));
+  assert.ok(statuses.includes("Plan 1 of 3: Open Calculator"));
+  assert.ok(statuses.includes("Plan 2 of 3: Press seven"));
+  assert.ok(statuses.includes("Plan 3 of 3: Press eight"));
+  // Each planned step is a fresh Jev turn. The first one switches apps; the
+  // next two each find one control by sight and check the result.
+  assert.deepEqual(log.frames, [
+    "frame-1",
+    "frame-2",
+    "frame-3",
+    "frame-4",
+    "frame-5",
+    "frame-6",
+  ]);
+  const goals = log.sent
+    .filter((entry) => entry.body.questions?.operation)
+    .map((entry) => entry.body.questions.operation.instructions.goal);
+  assert.deepEqual(goals, [
+    "Open Calculator",
+    "Open Calculator",
+    "Press seven",
+    "Press eight",
+  ]);
+  // Completed planned steps stay in the history the checks and later
+  // decisions see, so Jev knows what was already done.
+  const checks = log.sent.filter((entry) => entry.body.questions?.happened);
+  assert.deepEqual(checks[0].body.state.recent_actions, [
+    { action: "switch", label: "Calculator" },
+    { action: "completed", label: "Open Calculator" },
+    { action: "click", label: "the spot found by sight", app: "Calculator" },
+  ]);
+  const lastDecision = log.sent.filter(
+    (entry) =>
+      entry.body.questions?.operation?.instructions?.goal === "Press eight",
+  );
+  assert.deepEqual(lastDecision[0].body.state.recent_actions, [
+    { action: "switch", label: "Calculator" },
+    { action: "completed", label: "Open Calculator" },
+    { action: "click", label: "the spot found by sight", app: "Calculator" },
+    { action: "completed", label: "Press seven" },
+  ]);
+});
+
+test("planner: an impossible request stops before any screen read or input", async () => {
+  const longRequest =
+    "Copy the total from the spreadsheet into the email and then send it to my manager.";
+  const { client, log } = app({
+    plan: () => {
+      throw Error(
+        "The planner can’t do this: it needs a value read from the screen.",
+      );
+    },
+    replies: [],
+  });
+  await client.ask(longRequest);
+  assert.equal(log.plans.length, 1);
+  assert.deepEqual(log.frames, []);
+  assert.deepEqual(log.sent, []);
+  assert.deepEqual(log.acts, []);
+  assert.deepEqual(log.done, []);
+  assert.match(log.errors[0], /needs a value read from the screen/);
+});
+
+test("planner: an empty plan ends the request without input", async () => {
+  const longRequest =
+    "Open Calculator, clear it with the C button, then press one, two, three, plus, four, five, six, and equals.";
+  const { client, log } = app({
+    plan: { steps: [] },
+    replies: [],
+  });
+  await client.ask(longRequest);
+  assert.deepEqual(log.frames, []);
+  assert.deepEqual(log.acts, []);
+  assert.deepEqual(log.done, []);
+  assert.match(log.errors[0], /didn’t split this request/);
+});
+
+test("planner: stopping while the planner is working sends no input", async () => {
+  const longRequest =
+    "Open Calculator, clear it with the C button, then press one, two, three, plus, four, five, six, and equals.";
+  let release;
+  const waiting = new Promise((resolve) => (release = resolve));
+  const { client, log } = app({
+    plan: () => waiting,
+    at: (count, c) => {
+      if (count === 1) c.interrupt();
+    },
+    replies: [],
+  });
+  const pending = client.ask(longRequest);
+  await new Promise((resolve) => setImmediate(resolve));
+  release({ steps: ["Press seven"] });
+  await pending;
+  assert.equal(log.plans.length, 1);
+  assert.deepEqual(log.frames, []);
+  assert.deepEqual(log.sent, []);
+  assert.deepEqual(log.acts, []);
+  assert.deepEqual(log.done, []);
+  assert.deepEqual(log.errors, []);
 });

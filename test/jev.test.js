@@ -319,7 +319,7 @@ test("the check reads the picture, and an odd reply is no verdict", () => {
     assert.match(q.instructions, /turn on dark mode/);
   assert.match(body.questions.finished.instructions, /nothing left to do/);
   assert.deepEqual(
-    jev.readCheck({ happened: { noul: 0.93 }, finished: { noul: 0.4 } }),
+    jev.readCheck({ happened: { noul: 0.93 }, finished: { noul: 0.39 } }),
     { happened: true, finished: false },
   );
   assert.equal(jev.readCheck({ happened: { noul: 0.93 } }), null);
@@ -432,7 +432,7 @@ test("an odd threshold falls back to the default instead of opening the gate", (
   );
   assert.deepEqual(
     jev.readCheck(
-      { happened: { noul: 0.4 }, finished: { noul: 0.4 } },
+      { happened: { noul: 0.39 }, finished: { noul: 0.39 } },
       { min: NaN, minFinished: NaN },
     ),
     { happened: false, finished: false },
@@ -553,10 +553,14 @@ test("the two check answers have their own bars", () => {
   // to 0.95, "finished" moved between 0.65 and 0.83 from run to run.
   for (const finished of [0.65, 0.77, 0.83])
     assert.deepEqual(read(0.94, finished), { happened: true, finished: true });
-  // Requests that weren't done: at most 0.25 and 0.08.
+  // Requests that weren't done: at most 0.25 and 0.08. A real cross-app step
+  // that worked scored 0.49 for the step and 0.54 for the whole request;
+  // another scored 0.61 and 0.49.
   assert.deepEqual(read(0.25, 0.08), { happened: false, finished: false });
-  assert.deepEqual(read(0.94, 0.49), { happened: true, finished: false });
-  assert.deepEqual(read(0.49, 0.9), { happened: false, finished: true });
+  assert.deepEqual(read(0.94, 0.39), { happened: true, finished: false });
+  assert.deepEqual(read(0.39, 0.9), { happened: false, finished: true });
+  assert.deepEqual(read(0.49, 0.54), { happened: true, finished: true });
+  assert.deepEqual(read(0.61, 0.49), { happened: true, finished: true });
   assert.deepEqual(read(0.6, 0.9), { happened: true, finished: true });
   // Each bar can be set, and an odd one falls back.
   assert.equal(read(0.94, 0.65, { minFinished: 0.7 }).finished, false);
@@ -724,9 +728,13 @@ test("the check knows whether text was typed", () => {
   const typed = jev.checkRequest({ goal: "g", image, typed: true });
   assert.match(
     clicked.questions.happened.instructions,
-    /one click was just made/,
+    /One click was just made as one step/,
   );
   assert.match(typed.questions.happened.instructions, /text was just typed/);
+  assert.match(
+    clicked.questions.happened.instructions,
+    /regardless of whether the rest of the request is finished/,
+  );
 });
 
 const { validRegion } = require("../app/zoom");
@@ -757,22 +765,26 @@ test("the area for a close-up holds the rough box with room to spare", () => {
     w: 300,
     h: 400,
   });
-  // A bigger box gets a bigger area, with 50 on each side.
-  assert.deepEqual(jev.closeUp(rough(100, 100, 350.5, 380)), {
+  // A wider box gets a wider area, with 50 on each side.
+  assert.deepEqual(jev.closeUp(rough(100, 100, 350.5, 50)), {
     x: 50,
-    y: 50,
+    y: 0,
     w: 451,
-    h: 480,
+    h: 400,
   });
   // The app takes no close-up larger than half the screen each way.
   assert.equal(jev.closeUp(rough(100, 100, 401, 50)), null);
   assert.equal(jev.closeUp(rough(100, 100, 50, 401)), null);
+  // A button already 60 grid units on both sides is big enough without one.
+  assert.equal(jev.closeUp(rough(690, 530, 70, 60)), null);
+  assert.equal(jev.closeUp(rough(690, 530, 60, 60)), null);
+  assert.ok(jev.closeUp(rough(750, 530, 80, 50)));
   for (const box of [
     rough(400, 200, 100, 50),
     rough(0, 0, 20, 20),
     rough(970, 980, 30, 20),
-    rough(100, 100, 350.5, 380),
-    rough(599.6, 599.6, 400, 400),
+    rough(100, 100, 350.5, 50),
+    rough(599.6, 599.6, 400, 50),
   ])
     assert.ok(validRegion(jev.closeUp(box)), JSON.stringify(box));
   for (const odd of [
@@ -828,4 +840,154 @@ test("in a close-up, a control is measured against the whole screen", () => {
   // An odd size is no size: the picture's own measure is used.
   for (const of of [{ w: 0, h: 400 }, { w: 300 }, { w: 2000, h: 400 }, "x"])
     assert.equal(jev.readLocation(button, { of }), null);
+});
+
+test("apps: Jev can choose another app, by name only", () => {
+  const apps = {
+    current: "Chrome",
+    options: [
+      { id: "open:Calculator", name: "Calculator" },
+      { id: "known:excel", name: "Excel" },
+    ],
+  };
+  const body = jev.decisionRequest({
+    goal: "open Calculator",
+    items: [],
+    apps,
+  });
+  const offered = Object.keys(body.questions.operation.criteria);
+  assert.ok(offered.includes("SWITCH_APP"));
+  assert.ok(!offered.includes("CLICK"));
+  assert.deepEqual(Object.keys(body.questions.app_target.criteria), [
+    "open:Calculator",
+    "known:excel",
+  ]);
+  assert.deepEqual(Object.values(body.questions.app_target.criteria), [
+    "Calculator",
+    "Excel",
+  ]);
+  assert.equal(body.state.current_app, "Chrome");
+  assert.deepEqual(body.state.apps, [
+    { name: "Calculator", open: true },
+    { name: "Excel", open: false },
+  ]);
+  // The process name, paths, handles and titles never reach the request.
+  const sent = JSON.stringify(body);
+  assert.ok(
+    !/CalculatorApp\.exe|excel\.exe|handle|window title|C:\\\\/.test(sent),
+  );
+  const target = jev.readDecision(
+    body,
+    {
+      operation: pick(offered, "SWITCH_APP"),
+      app_target: pick(["open:Calculator", "known:excel"], "open:Calculator"),
+    },
+    [],
+  );
+  assert.deepEqual(target, {
+    kind: "switch",
+    app: "open:Calculator",
+    confidence: 0.9,
+  });
+  // An unsure choice or one about an app not offered does nothing.
+  const unsure = jev.readDecision(
+    body,
+    {
+      operation: pick(offered, "SWITCH_APP", 0.3),
+      app_target: pick(["open:Calculator", "known:excel"], "open:Calculator"),
+    },
+    [],
+  );
+  assert.deepEqual(unsure, { kind: "escalate", reason: "unsure" });
+  const wrong = jev.readDecision(
+    body,
+    {
+      operation: pick(offered, "SWITCH_APP"),
+      app_target: pick(["open:Calculator", "known:excel"], "known:word"),
+    },
+    [],
+  );
+  assert.deepEqual(wrong, { kind: "escalate", reason: "invalid" });
+  const noTarget = jev.readDecision(
+    body,
+    { operation: pick(offered, "SWITCH_APP") },
+    [],
+  );
+  assert.deepEqual(noTarget, { kind: "escalate", reason: "invalid" });
+});
+
+test("apps: without an app list the choice is not offered", () => {
+  const body = jev.decisionRequest({ goal: "save it", items });
+  assert.equal(body.questions.operation.criteria.SWITCH_APP, undefined);
+  assert.equal(body.questions.app_target, undefined);
+  assert.equal(body.state.apps, undefined);
+  assert.equal(body.state.current_app, undefined);
+});
+
+test("apps: odd entries are left out and only names are kept", () => {
+  const rows = jev.appTable({
+    current: "Chrome",
+    options: [
+      { id: "open:Calculator", name: " Calculator " },
+      { id: "open:Calculator", name: "Duplicate" },
+      { id: "", name: "No id" },
+      { id: "known:word", name: "" },
+      { id: "known:excel", name: "Excel", exe: "EXCEL.EXE", handle: 7 },
+      null,
+      { id: "x".repeat(101), name: "Too long id" },
+    ],
+  });
+  assert.equal(rows.current, "Chrome");
+  assert.deepEqual(rows.rows, [
+    { id: "open:Calculator", name: "Calculator" },
+    { id: "known:excel", name: "Excel" },
+  ]);
+});
+
+test("history carries the app a step was taken in", () => {
+  const body = jev.decisionRequest({
+    goal: "press seven then plus",
+    items,
+    history: [
+      { action: "switch", label: "Calculator" },
+      { action: "click", label: "the spot found by sight", app: "Calculator" },
+      { action: "type", label: "the quoted text", app: "Calculator", x: 9 },
+    ],
+  });
+  assert.deepEqual(body.state.recent_actions, [
+    { action: "switch", label: "Calculator" },
+    { action: "click", app: "Calculator", label: "the spot found by sight" },
+    { action: "type", app: "Calculator", label: "the quoted text" },
+  ]);
+});
+
+test("sight questions carry the request and the actions already done", () => {
+  const history = [
+    { action: "switch", label: "Calculator" },
+    { action: "click", label: "the spot found by sight", app: "Calculator" },
+  ];
+  const locate = jev.locateRequest({
+    target: "the plus button",
+    image,
+    effect: true,
+    goal: "press seven then plus",
+    history,
+  });
+  assert.equal(locate.state.request, "press seven then plus");
+  assert.deepEqual(locate.state.recent_actions, history);
+  for (const question of Object.values(locate.questions))
+    assert.match(question.instructions, /recent actions/);
+  const plain = jev.locateRequest({ target: "x", image });
+  assert.equal(plain.state.request, undefined);
+  assert.equal(plain.state.recent_actions, undefined);
+  const check = jev.checkRequest({
+    goal: "press seven then plus",
+    image,
+    history,
+  });
+  assert.deepEqual(check.state.recent_actions, history);
+  assert.equal(
+    jev.checkRequest({ goal: "g", image }).state.recent_actions,
+    undefined,
+  );
 });

@@ -13,6 +13,7 @@
 // computer unless the app also gives it `sight`, as bySight() explains.
 const { setTimeout: sleep } = require("node:timers/promises");
 const jev = require("./jev");
+const { needsPlan } = require("./jev-plan");
 const { controlMap, hit } = require("./controls/map");
 const { View } = require("./zoom");
 
@@ -50,13 +51,14 @@ class JevClient {
   constructor(
     key,
     callbacks,
-    { access, ask = jev.ask, delay = sleep, lead = 3000 } = {},
+    { access, ask = jev.ask, delay = sleep, lead = 3000, timeout = 12000 } = {},
   ) {
     Object.assign(this, callbacks);
     this.key = key;
     this.send = ask;
     this.delay = delay;
     this.lead = lead;
+    this.timeout = timeout;
     this.access = access;
     // Close only what this client opened.
     this.owned = !access;
@@ -81,9 +83,10 @@ class JevClient {
     };
   }
   // The list was empty or didn't have it. Where the app was started for it,
-  // show Jev the picture, click once where it found the target, then look at
-  // the result. It never clicks a second time on its own: nothing here can
-  // tell a toggle that worked from one to press again.
+  // show Jev the picture, click where it found the target, then look at the
+  // result. The check after the click says whether it worked and whether the
+  // whole request is finished. If it worked but more is needed, the caller
+  // reads the screen again and continues with this action in the history.
   //
   // Jev's word that a click is harmless isn't passed on. Its answers can't
   // see each other, so "harmless" may be about another control than the one
@@ -105,7 +108,14 @@ class JevClient {
   // binding of the picture that came with the close-up. A box too big for a
   // close-up needs none, and the first look decides, as it does when the app
   // offers no close-up.
-  async bySight(seen, text, view, options, alive, quote) {
+  async bySight(
+    seen,
+    text,
+    view,
+    options,
+    alive,
+    { quote, typing: canType, history, where, sights },
+  ) {
     const copy = async (frame, closeUp) => {
       const image = await this.sight(frame, closeUp);
       if (alive() && !image)
@@ -114,9 +124,16 @@ class JevClient {
         );
       return alive() ? image : null;
     };
-    const target = quote
-      ? `the one control or text field to click next to carry out this request: ${text}`
-      : `the one control to click next to carry out this request: ${text}`;
+    // A request can need several steps. Each look is for the next single
+    // control only; the check afterwards says whether more are needed.
+    const target =
+      (canType
+        ? `the next control or text field to click to carry out this request: ${text}`
+        : `the next control to click to carry out this request: ${text}`) +
+      ". Choose only the one control for the next single step now; later steps are asked separately." +
+      (history.length
+        ? " Earlier steps in recent_actions are already done. Do not do them again; choose only the next control."
+        : "");
     const look = async (frame, closeUp = false) => {
       const image = await copy(frame, closeUp);
       if (!image) return null;
@@ -128,7 +145,9 @@ class JevClient {
           target,
           image,
           effect: true,
-          typing: !!quote,
+          typing: canType,
+          goal: text,
+          history,
           model: this.model,
         }),
         options,
@@ -147,7 +166,7 @@ class JevClient {
       answers = await look(near.image, true);
       if (!answers) return;
     }
-    const act = quote ? jev.readAct(answers.act) : "CLICK";
+    const act = canType ? jev.readAct(answers.act) : "CLICK";
     const typing = act === "TYPE";
     const at = jev.readLocation(answers, {
       field: typing,
@@ -192,6 +211,14 @@ class JevClient {
         : "Jev found a spot on the screen") +
         (effect === "none" ? "" : ` (${effect})`),
     );
+    // Nothing tells a switch that worked from one that still needs pressing.
+    // Bound how often the exact same spot can be chosen in a row.
+    const signature = `${typing ? "type" : "click"}:${Math.round(x)}:${Math.round(y)}`;
+    if (sights.length > 1 && sights.slice(-2).every((s) => s === signature))
+      return this.fail(
+        "Jev chose the same spot three times in a row. Stopped.",
+      );
+    sights.push(signature);
     await seen.act([
       {
         action: "click",
@@ -202,6 +229,17 @@ class JevClient {
       ...(typing ? [{ action: "type", text: quote }] : []),
     ]);
     if (!alive()) return;
+    history.push({
+      action: "click",
+      label: "the spot found by sight",
+      ...(where ? { app: where } : {}),
+    });
+    if (typing)
+      history.push({
+        action: "type",
+        label: "the quoted text",
+        ...(where ? { app: where } : {}),
+      });
     this.status("Checking the screen…");
     const after = await this.see(view, alive);
     if (!alive() || !after) return;
@@ -214,6 +252,7 @@ class JevClient {
             goal: text,
             image: next,
             typed: typing,
+            history,
             model: this.model,
           }),
           options,
@@ -221,12 +260,14 @@ class JevClient {
       ).answers,
     );
     if (!alive()) return;
-    if (check?.happened && check.finished) return this.done("Done");
+    if (check?.happened && check.finished) return { done: true };
+    if (check?.happened) return { done: false, typed: typing };
     this.fail(
       typing
         ? "Jev clicked and typed once and can’t see that the request is finished. Check the screen."
         : "Jev clicked once and can’t see that the request is finished. Check the screen.",
     );
+    return null;
   }
   // The app sends what the microphone hears to every client. This one takes
   // typed requests only.
@@ -243,9 +284,44 @@ class JevClient {
     this.turn?.abort();
     const turn = (this.turn = new AbortController());
     const stopped = () => turn.signal.aborted;
+    try {
+      let goals = [text];
+      if (typeof this.plan === "function" && needsPlan(text)) {
+        this.status("Planning the request…");
+        const planned = await this.plan(text, { signal: turn.signal });
+        if (stopped()) return;
+        if (!Array.isArray(planned?.steps) || !planned.steps.length)
+          throw Error(
+            "The planner didn’t split this request. Nothing was done.",
+          );
+        goals = planned.steps;
+      }
+      // Earlier planned steps stay in the history Jev sees, so a check knows
+      // what was already done and a later step doesn't undo it.
+      const history = [];
+      for (let index = 0; index < goals.length; index++) {
+        if (stopped()) return;
+        if (goals.length > 1)
+          this.status(`Plan ${index + 1} of ${goals.length}: ${goals[index]}`);
+        const done = await this.runGoal(goals[index], turn, history);
+        if (stopped() || !done) return;
+        if (goals.length > 1)
+          history.push({ action: "completed", label: goals[index] });
+      }
+      this.done("Done");
+    } catch (e) {
+      if (!stopped()) this.fail(e.message);
+    }
+  }
+  async runGoal(text, turn, history = []) {
+    if (this.closed) return false;
+    const stopped = () => turn.signal.aborted;
     const alive = () => !stopped();
-    const options = { key: this.key, signal: turn.signal };
-    const history = [];
+    const options = {
+      key: this.key,
+      signal: turn.signal,
+      timeout: this.timeout,
+    };
     const view = new View(this);
     // Typing needs a text field, which only a picture can find.
     const canSee = typeof this.sight === "function";
@@ -258,7 +334,9 @@ class JevClient {
       );
     let steps = 0,
       waits = 0,
-      scrolled;
+      scrolled,
+      typed = false;
+    const sights = [];
     try {
       // A request is typed in a terminal, which is then the front window.
       // Moving the pointer or typing isn't watched until arm() below. The
@@ -278,12 +356,54 @@ class JevClient {
         if (stopped() || !seen) return;
         const { items } = seen;
         // Only the app can offer a picture, and only when started for it.
-        // And only as the first thing in a request: Jev isn't told what the
-        // list steps already did, so by sight it could undo one of them.
-        const sees = canSee && !!seen.frame && steps === 0;
-        if (!items.length && sees)
-          return await this.bySight(seen, text, view, options, alive, quote);
-        if (!items.length)
+        const sees = canSee && !!seen.frame;
+        // Open apps and known apps, by name only. The callback keeps handles,
+        // process names and window titles on this computer.
+        let appState = null;
+        if (typeof this.apps === "function") {
+          try {
+            appState = await this.apps();
+          } catch {
+            appState = null;
+          }
+          if (stopped()) return;
+        }
+        const appOptions = Array.isArray(appState?.options)
+          ? appState.options.filter(
+              (app) =>
+                typeof app?.id === "string" &&
+                app.id &&
+                typeof app?.name === "string" &&
+                app.name.trim(),
+            )
+          : [];
+        const apps = appOptions.length
+          ? {
+              current:
+                typeof appState.current === "string" ? appState.current : "",
+              options: appOptions.map(({ id, name }) => ({ id, name })),
+            }
+          : undefined;
+        const where = apps?.current ?? "";
+        // Without a list of apps, an empty control list still goes straight
+        // to sight, as before.
+        if (!items.length && sees && !apps) {
+          if (steps >= maxSteps)
+            return this.fail("Jev didn’t finish in eight steps. Stopped.");
+          steps++;
+          const result = await this.bySight(seen, text, view, options, alive, {
+            quote,
+            typing: !!quote && !typed,
+            history,
+            where,
+            sights,
+          });
+          if (stopped() || !result) return;
+          if (result.done) return true;
+          if (result.typed) typed = true;
+          continue;
+        }
+        if (!items.length && !sees && !apps)
           return this.fail(
             "Opensky can’t read any controls in this window, so Jev has nothing to choose from.",
           );
@@ -292,8 +412,9 @@ class JevClient {
           goal: text,
           items,
           history,
-          // Only as the first thing in a request, like looking.
-          typing: !!quote && steps === 0,
+          // The one quoted text can be typed once, in any step.
+          typing: !!quote && !typed,
+          apps,
           model: this.model,
         });
         const { answers } = await this.send(request, options);
@@ -324,9 +445,42 @@ class JevClient {
           if (stopped()) return;
           decision = read(now);
         }
-        if (decision.kind === "done") return this.done("Done");
-        if (["look", "type"].includes(decision.kind) && sees)
-          return await this.bySight(seen, text, view, options, alive, quote);
+        if (decision.kind === "done") return true;
+        if (decision.kind === "switch") {
+          if (steps >= maxSteps)
+            return this.fail("Jev didn’t finish in eight steps. Stopped.");
+          const target = appOptions.find((app) => app.id === decision.app);
+          if (!target || typeof this.switchApp !== "function")
+            return this.fail(
+              "Opensky can’t switch apps here. Nothing was done.",
+            );
+          // Always say which app, before anything is brought forward or
+          // started. A costly click in that app still asks separately.
+          this.status(`Jev chose: switch to ${target.name}`);
+          steps++;
+          waits = 0;
+          scrolled = undefined;
+          await this.switchApp(target.id, options.signal);
+          if (stopped()) return;
+          history.push({ action: "switch", label: target.name });
+          continue;
+        }
+        if (["look", "type"].includes(decision.kind) && sees) {
+          if (steps >= maxSteps)
+            return this.fail("Jev didn’t finish in eight steps. Stopped.");
+          steps++;
+          const result = await this.bySight(seen, text, view, options, alive, {
+            quote,
+            typing: !!quote && !typed,
+            history,
+            where,
+            sights,
+          });
+          if (stopped() || !result) return;
+          if (result.done) return true;
+          if (result.typed) typed = true;
+          continue;
+        }
         if (decision.kind === "type")
           return this.fail(
             "Jev can’t type at this point in a request. Nothing more was done.",
@@ -379,10 +533,15 @@ class JevClient {
         steps++;
         await seen.act([step]);
         if (stopped()) return;
-        history.push({ action: step.action, ...(label ? { label } : {}) });
+        history.push({
+          action: step.action,
+          ...(label ? { label } : {}),
+          ...(where ? { app: where } : {}),
+        });
       }
     } catch (e) {
       if (!stopped()) this.fail(e.message);
+      return false;
     }
   }
   interrupt() {
