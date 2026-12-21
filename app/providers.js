@@ -87,7 +87,9 @@ const defaults = {
   vercel: "openai/gpt-6.1-terra",
   deepseek: "deepseek-flash",
   custom: "",
-  openrouter: "openai/gpt-6.1-terra",
+  // This fork's pick: quick, cheap and good at pointing. openrouter.js sends
+  // it through one provider only.
+  openrouter: "thinkingmachines/inkling-2-mini",
   trustedrouter: "anthropic/claude-haiku-5.5",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],

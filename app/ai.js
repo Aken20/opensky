@@ -63,6 +63,12 @@ const services = [
     models: [
       {
         connection: "openrouter",
+        id: "thinkingmachines/inkling-2-mini",
+        name: "Inkling 2 Mini",
+        detail: terra,
+      },
+      {
+        connection: "openrouter",
         id: "openai/gpt-6.1-terra",
         name: "GPT-6.1 Terra",
         detail: terra,

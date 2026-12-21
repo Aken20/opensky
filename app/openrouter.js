@@ -13,10 +13,25 @@ async function catalog(request = fetch) {
 
 // Short answers matter more than long thinking for one click at a time.
 const quick = (model) =>
-  ["google/gemini-3.5-flash", "google/gemini-4-neon"].includes(model) ||
-  model.startsWith("openai/gpt-6")
+  [
+    "google/gemini-3.5-flash",
+    "google/gemini-4-neon",
+    "thinkingmachines/inkling-2-mini",
+  ].includes(model) || model.startsWith("openai/gpt-6")
     ? { reasoning: { effort: "low" } }
     : {};
+
+// OpenRouter may send one model to any of several companies. For a model
+// named here, only these may receive the request, so the screenshot goes to a
+// known place and the speed and price stay the same. If none is available the
+// request fails. It doesn't move on to another company.
+const routes = { "thinkingmachines/inkling-2-mini": ["deepinfra"] };
+const settings = (model) => ({
+  ...quick(model),
+  ...(Object.hasOwn(routes, model)
+    ? { provider: { only: routes[model] } }
+    : {}),
+});
 
 class OpenRouter extends ChatCompletions {
   static stream = true;
@@ -25,7 +40,7 @@ class OpenRouter extends ChatCompletions {
   static headers = { "X-Title": "Opensky" };
   static rate = 24000;
   options() {
-    return quick(this.model);
+    return settings(this.model);
   }
   async voiceReady() {
     if (!this.audioEnabled)
@@ -40,7 +55,7 @@ class OpenRouterText extends WhisperGateway {
   static endpoint = OpenRouter.endpoint;
   static headers = OpenRouter.headers;
   options() {
-    return quick(this.model);
+    return settings(this.model);
   }
 }
-module.exports = { OpenRouter, OpenRouterText, catalog };
+module.exports = { OpenRouter, OpenRouterText, catalog, routes };

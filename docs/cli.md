@@ -29,14 +29,14 @@ The videos folder is Movies on a Mac and Videos on Windows. On Linux the CLI loo
 
 The CLI reads keys from the environment only. It never reads the keys saved in the app, which stay in the system key store.
 
-| Provider     | Environment                                                                       | Default model                  |
-| ------------ | --------------------------------------------------------------------------------- | ------------------------------ |
-| `openrouter` | `OPENROUTER_API_KEY`                                                              | `openai/gpt-6.1-terra`         |
-| `vercel`     | `AI_GATEWAY_API_KEY`                                                              | `openai/gpt-6.1-terra`         |
-| `custom`     | `OPENSKY_CUSTOM_BASE_URL` and, if the gateway needs one, `OPENSKY_CUSTOM_API_KEY` | none, pass `--model`           |
-| `ollama`     | none. Set `OPENSKY_OLLAMA_PORT` for a port other than 11434                       | `qwen3-vl:2b-instruct`         |
-| `chatgpt`    | none. Run `codex login` first                                                     | picked from your Codex account |
-| `jev`        | `TYPESAFE_API_KEY`                                                                | `jev-1.16.0`                   |
+| Provider     | Environment                                                                       | Default model                                                  |
+| ------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `openrouter` | `OPENROUTER_API_KEY`                                                              | `thinkingmachines/inkling-2-mini`, sent through DeepInfra only |
+| `vercel`     | `AI_GATEWAY_API_KEY`                                                              | `openai/gpt-6.1-terra`                                         |
+| `custom`     | `OPENSKY_CUSTOM_BASE_URL` and, if the gateway needs one, `OPENSKY_CUSTOM_API_KEY` | none, pass `--model`                                           |
+| `ollama`     | none. Set `OPENSKY_OLLAMA_PORT` for a port other than 11434                       | `qwen3-vl:2b-instruct`                                         |
+| `chatgpt`    | none. Run `codex login` first                                                     | picked from your Codex account                                 |
+| `jev`        | `TYPESAFE_API_KEY`                                                                | `jev-1.16.0`                                                   |
 
 Without `--provider`, the CLI uses the first provider in the table whose variable is set. Ollama, ChatGPT and Jev run only when you choose them. Setting `TYPESAFE_API_KEY` alone never selects Jev.
 

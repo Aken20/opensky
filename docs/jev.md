@@ -68,6 +68,17 @@ On `jev-1.14.0` the same run got 11 of 12. It was unsure about the scroll and es
 
 Every miss came with a low box confidence and was turned away. For comparison, the [local models](benchmarks/README.md) took 1.14 s or more per screenshot on a Mac. That's another machine and another method, so it isn't a matched comparison.
 
+**A vision model on the same screenshots.** This fork’s OpenRouter default, `thinkingmachines/inkling-2-mini` sent through DeepInfra only, ran through Opensky’s own OpenRouter client with “point to the …”, as the local models did. Two runs, all seven screenshots, low reasoning effort.
+
+|                                       | Inkling 2 Mini · DeepInfra |          `jev-1.16.0` |
+| ------------------------------------- | -------------------------: | --------------------: |
+| Point inside the control              |          5 of 7, both runs |           5 of 6 sent |
+| On the six screenshots Jev could take |                     5 of 6 |                5 of 6 |
+| One call to the service               | median 2.3 s, 1.0 to 2.4 s |         median 318 ms |
+| A whole “point to” request in Opensky |     median 3.9 s and 4.0 s | not wired in by sight |
+
+Inkling missed the two small icons both times: once with a point outside the icon, three times with a description and no point. Every call was served by DeepInfra. Opensky makes two calls for one “point to” request, which is why a request takes about twice as long as a call. The per-call times come from six of the thirteen calls in the second run.
+
 **What this doesn't show.** One run each, sample labels, no real app and no real input. Checking by sight wasn't run. Nothing here measures a whole task.
 
 ## Try it
@@ -108,14 +119,26 @@ This first version only chooses from the list:
 
 Where it runs today:
 
-| System                                               | Reading controls                                     | Clicks                                                       | Scrolling     |
-| ---------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------ | ------------- |
-| Linux on X11, with `python3-dbus` and `python3-xlib` | Yes                                                  | Yes, after you allow each one in the terminal                | Yes           |
-| Linux on Wayland or Hyprland                         | No, so every request stops                           | No                                                           | No            |
-| Windows                                              | Not yet tried from the command line                  | No. There’s no terminal it can ask in, so a click is refused | Not yet tried |
-| Mac                                                  | No. Controls can only be read inside the desktop app | No                                                           | No            |
+| System                                               | Reading controls                                                          | Clicks                                                       | Scrolling     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------ | ------------- |
+| Linux on X11, with `python3-dbus` and `python3-xlib` | Yes                                                                       | Yes, after you allow each one in the terminal                | Yes           |
+| Linux on Wayland or Hyprland                         | No, so every request stops                                                | No                                                           | No            |
+| Windows                                              | Yes for a classic app, at about half a second a read. None for Calculator | No. There’s no terminal it can ask in, so a click is refused | Not yet tried |
+| Mac                                                  | No. Controls can only be read inside the desktop app                      | No                                                           | No            |
 
-None of this has run against a real desktop. The tests use a fake window, a fake Jev and a fake pointer.
+**On a real Windows desktop.** On 21 December 2026 I ran it on Windows 11 with Node 24.14.1, against two built-in apps opened for the test.
+
+| What ran                                                       | Result                                                                                                                                                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Reading Character Map’s controls, with nothing sent            | 5 controls: three buttons, a checkbox and a menu item. Each read took 510 to 640 ms                                                                                                        |
+| Reading Calculator’s controls                                  | None. The front window belonged to `ApplicationFrameHost`, which shows store apps. Why its controls don’t come back isn’t known                                                            |
+| `--provider jev "tick the advanced view box"` on Character Map | Jev chose “checkbox · Advanced view”. The click was then refused with “Clicks and typing need approval in a terminal. Nothing was sent.” 6.4 s in all, three of them the wait at the start |
+| `--provider jev "play the next song"` on Character Map         | Stopped with “The control for this isn’t in the list Opensky can read.”                                                                                                                    |
+| Moving the mouse during a request                              | “Paused · You took control”                                                                                                                                                                |
+
+Two things went wrong. One read of Character Map out of about ten came back empty, and that request stopped with “can’t read any controls”. And after a request that ends quickly, the command printed its answer and then Node stopped with `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)` and a crash exit code. A one-line script that fetches a web page and exits at once does the same on this computer, so it comes from Node on Windows and not from Opensky. It can change the exit code a script sees.
+
+Reading the controls twice takes about a second on Windows, three times as long as Jev’s answer. No click or scroll has reached a real window: the tests for those use a fake window, a fake Jev and a fake pointer.
 
 ## What’s next
 
