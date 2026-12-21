@@ -633,11 +633,39 @@ async function ask(
         ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
         : AbortSignal.timeout(timeout),
     });
-  } catch {
-    throw Error("The request to Jev failed. Nothing was done.");
+  } catch (error) {
+    // Say which it was: no answer in time, or no connection. The reason is
+    // kept for the terminal. It holds no key, request or picture.
+    const late = error?.name === "TimeoutError";
+    throw Error(
+      late
+        ? "Jev took too long to answer. Nothing was done."
+        : "The request to Jev failed. Nothing was done.",
+      {
+        cause: [error?.name, error?.cause?.code ?? error?.cause?.name]
+          .filter((part) => typeof part === "string")
+          .join(" "),
+      },
+    );
   }
-  if (!response.ok)
-    throw Error(`Jev answered ${response.status}. Nothing was done.`);
+  if (!response.ok) {
+    // TypeSafe's own word for the refusal, if it is a plain word, and how
+    // big the request was. Never its message, which could quote the request.
+    const kind = await Promise.resolve()
+      .then(() => response.json())
+      .then((reply) => reply?.detail?.error_type ?? reply?.error?.type)
+      .catch(() => {});
+    throw Error(`Jev answered ${response.status}. Nothing was done.`, {
+      cause: [
+        "HTTP " + response.status,
+        typeof kind === "string" && /^[a-z_]{1,40}$/.test(kind) ? kind : "",
+        Math.round(text.length / 1024) + " KB",
+        Object.keys(body.assets ?? {}).length + " pictures",
+      ]
+        .filter(Boolean)
+        .join(", "),
+    });
+  }
   let result;
   try {
     result = await response.json();

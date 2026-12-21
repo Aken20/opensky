@@ -65,7 +65,8 @@ const {
 const { WhisperServer } = require("./whisper");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
-const { JevClient } = require("./jev-client");
+const { JevClient, planStopped, unnamed } = require("./jev-client");
+const { visionPlan } = require("./jev-vision");
 const { jevPicture } = require("./jev-picture");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
@@ -216,6 +217,20 @@ const providerEnv = relaunch ? {} : takeProviderEnvironment(process.env);
 // Started with OPENSKY_JEV=1 and a TypeSafe key, typed requests go to Jev
 // instead of the saved connection, until the app is closed. See docs/jev.md.
 const jevKey = () => jevLaunch(providerEnv);
+// Jev answers when it is the saved AI, or for this run when started for it.
+const usesJev = () => !!jevKey() || provider() === "jev";
+// Chosen in Settings, Jev works from button names, so it stops without them.
+const jevStopped = () =>
+  !jevKey() && provider() === "jev" && config.shareControls !== true;
+// A vision model on OpenRouter may plan for Jev from a picture of the screen
+// only after three yeses: Jev is the saved AI, Share button names is on and
+// somebody turned on “Plan from a picture”. Started from a terminal, Settings
+// has no say, so it never plans this way.
+const jevPlans = () =>
+  !jevKey() &&
+  provider() === "jev" &&
+  config.shareControls === true &&
+  config.jevPlanner === true;
 const mac = process.platform === "darwin";
 const windows = process.platform === "win32";
 let bar,
@@ -309,6 +324,48 @@ function problem(message) {
   }
   if (original === "Paused · You took control")
     return end("paused", tr("Paused. You took over."));
+  // Names weren't enough for Jev, and it isn't allowed pictures. Say that it
+  // could look, and what that sends. Started from a terminal, Settings has
+  // no switch for it.
+  const canOfferSight =
+    !jevKey() && provider() === "jev" && config.jevSight !== true;
+  // A step of a plan failed. Earlier steps were done, so say which one
+  // stopped it and that nothing came after.
+  const stage = planStopped?.(original);
+  if (stage) {
+    const values = { step: stage.index, total: stage.total, name: stage.step };
+    // The step's reason comes without its last words, “Nothing was done.”
+    const byName =
+      canOfferSight &&
+      !!unnamed?.some(
+        (message) =>
+          message.replace(/\s*Nothing was done\.$/, "") === stage.reason,
+      );
+    return end("notice", {
+      title: tr("Stopped at step {step} of {total}", values),
+      text: byName
+        ? tr(
+            "“{name}” isn’t among the button names Opensky can read, so nothing more was done. Jev can look instead, which sends a picture of your screen to TypeSafe.",
+            values,
+          )
+        : tr("“{name}” didn’t work, so nothing more was done.", values) +
+          " " +
+          tr(stage.reason),
+      left: { label: tr("OK"), act: "dismiss" },
+      right: byName
+        ? { label: tr("Open Settings"), act: "settings", page: "more" }
+        : { label: tr("Try again"), act: "retry" },
+    });
+  }
+  if (unnamed?.includes(original) && canOfferSight)
+    return end("notice", {
+      title: tr("Jev can’t find that by name"),
+      text: tr(
+        "It isn’t among the button names Opensky can read. Nothing was done. Jev can look instead, which sends a picture of your screen to TypeSafe.",
+      ),
+      left: { label: tr("Not now"), act: "dismiss" },
+      right: { label: tr("Open Settings"), act: "settings", page: "more" },
+    });
   // There is nothing to carry on, set up or switch to in local-only mode.
   if (waylandOnly)
     return end("notice", {
@@ -623,9 +680,19 @@ function change(name, value) {
   write(next);
   if (name === "automaticUpdates") updates.schedule(value);
   if (name === "show") applyPresence();
+  // Jev works from button names, so turning them off ends what it's doing.
+  if (name === "shareControls" && !value && provider() === "jev") stop();
   // These shape a session, so the next request starts a new one.
   if (
-    ["language", "preferences", "speed", "localVoice", "voice"].includes(name)
+    [
+      "language",
+      "preferences",
+      "speed",
+      "localVoice",
+      "voice",
+      "jevSight",
+      "jevPlanner",
+    ].includes(name)
   )
     stop();
   refreshSettings();
@@ -664,6 +731,8 @@ function settings() {
     slow: !!config.slow,
     reviewMode: reviewMode(),
     shareControls: config.shareControls === true,
+    jevSight: config.jevSight === true,
+    jevPlanner: config.jevPlanner === true,
     // Only these desktops can name their buttons.
     controlNames: !driver.hypr && !driver.gnome,
     pointerMode: pointerMode(config.pointerMode),
@@ -680,7 +749,7 @@ function settings() {
     voice: config.voice !== false,
     // Jev takes typed requests only, so opening the bar doesn't listen.
     autoListen:
-      !jevKey() &&
+      !usesJev() &&
       listensOnOpen(config, {
         voiceHere: !!whisper,
         direct: hearsDirectly(),
@@ -843,7 +912,9 @@ handle("connect", async (choice) => {
         baseUrl: address ?? config.customBaseUrl,
         preferences: config.preferences || "",
         reviewMode: reviewMode(),
-        shareControls: same ? config.shareControls : false,
+        // Choosing Jev is a yes to sharing names: the key screen says so.
+        // Only choosing it: a later model or key change keeps their switch.
+        shareControls: same ? config.shareControls : connection === "jev",
       },
       safeStorage,
       providerEnv,
@@ -893,6 +964,10 @@ handle("connect", async (choice) => {
   // A new AI never inherits permission to be sent sound as soon as the
   // bar opens. A “no” to listening stays a no.
   if (!same && next.autoListen) delete next.autoListen;
+  // Nor permission to be sent pictures of the screen.
+  if (!same) delete next.jevSight;
+  // Nor permission for a planner on another service to be sent them.
+  if (!same) delete next.jevPlanner;
   // Speech stays here whenever Opensky brings its own speech server.
   next.routerAudio =
     connection === "openrouter" &&
@@ -922,6 +997,9 @@ handle("forgetKey", () => {
   connectionRequest++;
   const next = { ...config };
   if (next.autoListen) delete next.autoListen;
+  // Another TypeSafe key doesn't inherit permission to be sent pictures.
+  delete next.jevSight;
+  delete next.jevPlanner;
   delete next[slot];
   write(next);
   stop();
@@ -1685,6 +1763,27 @@ async function planJevRequest(text, { signal } = {}) {
     signal,
   });
 }
+// With “Plan from a picture” on, a vision model on OpenRouter plans the
+// request from one picture of the screen. It gets the request, that picture
+// sized as Jev's pictures are, and app names. The key is OpenRouter's own,
+// read here and handed to nothing else. Every yes is checked again now,
+// because the client that calls this may be older than a change in Settings.
+async function planJevByPicture(text, { frame, signal } = {}) {
+  if (!jevPlans())
+    throw Error("Planning from a picture is turned off. Nothing was done.");
+  const key = readKey("openrouter", config, safeStorage, providerEnv);
+  if (!key) throw Error("Planning needs an OpenRouter key. Nothing was done.");
+  const state = jevAppState();
+  signal?.throwIfAborted?.();
+  return visionPlan(text, {
+    key,
+    model: modelSettings(config, providerEnv).openrouter,
+    picture: jevPicture(nativeImage, frame),
+    apps: state.options.map((app) => app.name),
+    current: state.current,
+    signal,
+  });
+}
 // A browser link, folder or Store app can be handed off without identifying
 // the receiving app. Don't take a screenshot to confirm a local command.
 async function openLocal(name, signal) {
@@ -1738,6 +1837,7 @@ const steps = {
   "Thinking…": "Thinking",
   "Thinking locally…": "Thinking",
   "Checking…": "Checking the result",
+  "Asking OpenRouter…": "Asking OpenRouter",
   "Connecting to ChatGPT…": "Connecting to ChatGPT",
 };
 function progress(text) {
@@ -2269,13 +2369,15 @@ function connect() {
   clearTimeout(idleTimer);
   if (live) return live;
   const mode = provider();
-  const jev = jevKey();
-  const key = jev || apiKey();
-  if (!jev && slots[mode] && mode !== "custom" && !key)
+  const started = jevKey();
+  const jev = !!started || mode === "jev";
+  const key = started || apiKey();
+  if (!started && slots[mode] && mode !== "custom" && !key)
     throw Error("Check your " + serviceName(mode) + " API key.");
-  const Client = jev
+  const Client = started
     ? JevClient
     : {
+        jev: JevClient,
         chatgpt: Subscription,
         openai: OpenAI,
         google: Google,
@@ -2340,7 +2442,8 @@ function connect() {
     observe: (frame, share = true) =>
       guard.observe(frame, share && config.shareControls === true),
     // Only Jev asks for this: the controls read for that picture.
-    listed: (frame) => guard.listed(frame),
+    // Chosen in Settings, never without Share button names.
+    listed: (frame) => (jevStopped() ? [] : guard.listed(frame)),
     // Only Jev asks for these: open apps and known apps, by name only, and
     // bringing one forward or starting it as a single step.
     ...(jev
@@ -2350,10 +2453,14 @@ function connect() {
           plan: planJevRequest,
         }
       : {}),
-    // Only when the app was started with OPENSKY_JEV=sight: a copy of the
-    // picture sized for Jev, or nothing if no size fits. A close-up, which
-    // Jev asks for through zoom below, is enlarged.
-    ...(jev && jevSight(providerEnv)
+    // Only with “Plan from a picture” on. Without this, Jev's client has no
+    // way to reach another service.
+    ...(jev && jevPlans() ? { planner: planJevByPicture } : {}),
+    // Only when somebody turned on “Let Jev see the screen”, or the app was
+    // started with OPENSKY_JEV=sight: a copy of the picture sized for Jev, or
+    // nothing if no size fits. A close-up, which Jev asks for through zoom
+    // below, is enlarged.
+    ...(jev && (started ? jevSight(providerEnv) : config.jevSight === true)
       ? {
           sight: (frame, closeUp) => jevPicture(nativeImage, frame, closeUp),
         }
@@ -2466,6 +2573,7 @@ const links = {
   vercel:
     "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys&title=AI+Gateway+API+Keys",
   deepseek: "https://platform.deepseek.com/api_keys",
+  jev: "https://console.typesafe.ai/keys",
   trustedrouter: "https://trustedrouter.com/console/api-keys",
   voiceGuide: "https://github.com/saadkamal/opensky/blob/main/docs/linux.md",
 };
@@ -2537,7 +2645,7 @@ async function startListening(requested, automatic) {
   }
   // Jev's client has no ears. Say so when somebody asks to talk, instead of
   // listening to nothing. Opening the bar isn't asking.
-  if (jevKey()) {
+  if (usesJev()) {
     if (automatic) return;
     throw Error("Jev takes typed requests only.");
   }
@@ -2938,6 +3046,19 @@ async function run(input, command) {
       if (token !== epoch) return;
       if (!configured()) {
         finish(tr("Couldn’t find that on your screen."), "reply");
+        return;
+      }
+      if (jevStopped()) {
+        // End the request first, so the bar and Escape are free again.
+        stop();
+        end("notice", {
+          title: tr("Jev needs button names"),
+          text: tr(
+            "Share button names is off, so Jev has nothing to choose from. Nothing was clicked.",
+          ),
+          left: { label: tr("Not now"), act: "dismiss" },
+          right: { label: tr("Open Settings"), act: "settings", page: "more" },
+        });
         return;
       }
       const client = connect();

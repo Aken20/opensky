@@ -29,6 +29,7 @@ const names = {
   trustedrouter: "TrustedRouter",
   routerlive: "OpenRouter",
   gemini: "Google",
+  jev: "TypeSafe",
 };
 // Two ways to use one service share its key.
 const slots = {
@@ -42,6 +43,7 @@ const slots = {
   trustedrouter: "trustedRouterSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
+  jev: "typesafeSecret",
 };
 const variables = {
   openai: "OPENAI_API_KEY",
@@ -54,6 +56,9 @@ const variables = {
   trustedrouter: "TRUSTEDROUTER_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
+  // Never a fallback: this key is used only once Jev is chosen. See
+  // availableKey below.
+  jev: "TYPESAFE_API_KEY",
 };
 // Read only the provider settings we use. Keep credentials out of the
 // environment inherited by helpers, browsers and other apps we start.
@@ -64,9 +69,7 @@ function takeProviderEnvironment(env) {
     ...names,
     "OPENSKY_CUSTOM_BASE_URL",
     "OPENSKY_MODEL",
-    // Only Jev reads these two: the command line's provider, and the app
-    // when it is started for Jev.
-    "TYPESAFE_API_KEY",
+    // Only the app started for Jev reads this. See docs/jev.md.
     "OPENSKY_JEV",
   ]) {
     if (env[name] !== undefined) settings[name] = env[name];
@@ -107,6 +110,8 @@ const defaults = {
   trustedrouter: "anthropic/claude-haiku-5.5",
   gemini: liveModels.gemini[0],
   routerlive: liveModels.routerlive[0],
+  // The same version app/jev.js pins.
+  jev: "jev-1.16.0",
   here: "qwen3-vl-2b",
   ollama: "qwen3-vl:2b-instruct",
   studio: "",
@@ -263,6 +268,10 @@ function saveConfig(config, prefs, storage, env = process.env) {
         key.startsWith("sk-proj-")
       )
         throw Error("Choose OpenAI for this key.");
+      if (id === "jev" && !key.startsWith("apikey_"))
+        throw Error("Use a TypeSafe key beginning with apikey_.");
+      if (id !== "jev" && id !== "custom" && key.startsWith("apikey_"))
+        throw Error("Choose Jev for this key.");
       if (slot === "routerSecret" && !key.startsWith("sk-or-"))
         throw Error("Use an OpenRouter key beginning with sk-or-.");
       if (["gemini", "google"].includes(id) && key.startsWith("sk-"))

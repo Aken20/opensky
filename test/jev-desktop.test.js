@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const jev = require("../app/jev");
-const { JevClient } = require("../app/jev-client");
+const { JevClient, planStopped } = require("../app/jev-client");
 const { Guard } = require("../app/controls/guard");
 const { Access } = require("../app/controls/platform");
 const { controlMap } = require("../app/controls/map");
@@ -124,6 +124,7 @@ function app({
   apps,
   switchApp,
   plan,
+  planner,
   status = () => {},
   delay = async () => assert.fail("waited before starting"),
 } = {}) {
@@ -240,6 +241,23 @@ function app({
             return typeof plan === "function"
               ? plan(text, { log, options })
               : plan;
+          },
+        }
+      : {}),
+    // Only there when somebody turned on “Plan from a picture”.
+    ...(planner
+      ? {
+          planner: async (text, options) => {
+            (log.planned ??= []).push({
+              text,
+              frame: options?.frame,
+              signal: options?.signal,
+              asked: log.sent.length,
+            });
+            pause();
+            return typeof planner === "function"
+              ? planner(text, { log, options })
+              : planner;
           },
         }
       : {}),
@@ -606,18 +624,10 @@ test("by sight: a box Jev gave no confidence for is not clicked", async () => {
   assert.match(log.errors[0], /Nothing was done/);
 });
 
-test("by sight: only a missing control brings out the picture", async () => {
-  // Unsure, blocked, nonsense and waiting end as they do without sight.
-  for (const answer of [
-    {
-      answers: {
-        ...reply("CLICK").answers,
-        operation: pick(ops, "CLICK", 0.3),
-      },
-    },
-    reply("BLOCKED"),
-    { answers: {} },
-  ]) {
+test("by sight: only a missing or doubtful control brings out the picture", async () => {
+  // Blocked, nonsense and waiting end as they do without sight. Unsure has
+  // its own test below: it looks.
+  for (const answer of [reply("BLOCKED"), { answers: {} }]) {
     const { client, log } = app({ sight: true, replies: [answer] });
     await client.ask("press play");
     assert.equal(log.pictures, undefined);
@@ -1799,4 +1809,286 @@ test("planner: stopping while the planner is working sends no input", async () =
   assert.deepEqual(log.acts, []);
   assert.deepEqual(log.done, []);
   assert.deepEqual(log.errors, []);
+});
+
+// With “Plan from a picture” on: a vision model plans, Jev does the steps.
+const example = "search for 10 lofi beats in youtube";
+const chrome = [{ id: "known:chrome", name: "Chrome" }];
+const offered = { current: "Notes", options: chrome };
+const appReply = (op, target = "1") => ({
+  answers: {
+    operation: pick(appOps, op),
+    click_target: pick(["1", "2"], target),
+    effect_1: pick(effects, "none"),
+    effect_2: pick(effects, "none"),
+  },
+});
+
+test("hybrid: unquoted text is planned from one picture, then Jev does each step and the text is typed", async () => {
+  const statuses = [];
+  const { client, log } = app({
+    apps: offered,
+    switchApp: () => {},
+    status: (text) => statuses.push(text),
+    plan: () => assert.fail("the local planner ran"),
+    planner: {
+      steps: [
+        "Open Chrome",
+        "Click the Dark mode button",
+        'Type "10 lofi beats"',
+        "Press Enter",
+      ],
+    },
+    replies: [
+      {
+        answers: {
+          ...appReply("SWITCH_APP").answers,
+          ...switchReply(chrome, "known:chrome", 1).answers,
+        },
+      },
+      appReply("DONE"),
+      appReply("CLICK", "2"),
+      appReply("DONE"),
+    ],
+  });
+  await client.ask(example);
+  // One plan, from the first picture, before Jev was asked anything.
+  assert.equal(log.planned.length, 1);
+  assert.equal(log.planned[0].text, example);
+  assert.equal(log.planned[0].frame, "frame-1");
+  assert.equal(log.planned[0].asked, 0);
+  assert.ok(log.planned[0].signal instanceof AbortSignal);
+  assert.deepEqual(log.switches, ["known:chrome"]);
+  // The click is Jev's. The typing and Enter are Opensky's own steps, each
+  // through the binding of a new picture, with no effect claimed for them.
+  assert.deepEqual(
+    log.acts.map((act) => act.steps),
+    [
+      [{ action: "click", x: 350, y: 120, effect: "none" }],
+      [{ action: "type", text: "10 lofi beats" }],
+      [{ action: "press", text: "enter" }],
+    ],
+  );
+  for (const { steps } of log.acts)
+    assert.doesNotThrow(() => validate(steps.map((s) => ({ ...s }))));
+  assert.equal(new Set(log.acts.map((act) => act.frame)).size, 3);
+  assert.deepEqual(log.done, ["Done"]);
+  assert.deepEqual(log.errors, []);
+  // Jev was asked about the first two steps only, one step at a time.
+  const goals = log.sent.map(
+    (entry) => entry.body.questions.operation.instructions.goal,
+  );
+  assert.deepEqual(goals, [
+    "Open Chrome",
+    "Open Chrome",
+    "Click the Dark mode button",
+    "Click the Dark mode button",
+  ]);
+  assert.ok(statuses.includes("Asking OpenRouter…"));
+  assert.ok(statuses.includes("Plan 3 of 4: Type “10 lofi beats”"));
+  assert.ok(statuses.includes("Plan 4 of 4: Press Enter"));
+});
+
+test("hybrid: a long request goes to the picture planner, not the local one", async () => {
+  const long =
+    "Open Calculator, clear it with the C button, then press one, two, three, plus, four, five, six, and equals.";
+  const { client, log } = app({
+    plan: () => assert.fail("the local planner ran"),
+    planner: { steps: ["Click the Save button"] },
+    replies: [reply("CLICK", "1"), reply("DONE")],
+  });
+  await client.ask(long);
+  assert.equal(log.planned.length, 1);
+  assert.deepEqual(log.done, ["Done"]);
+});
+
+test("hybrid: the fast path never asks the planner", async () => {
+  const { client, log } = app({
+    planner: () => assert.fail("planned a request Jev could do"),
+    replies: [reply("CLICK", "2"), reply("DONE")],
+  });
+  await client.ask("turn on dark mode");
+  assert.equal(log.planned, undefined);
+  assert.equal(log.acts.length, 1);
+  assert.deepEqual(log.done, ["Done"]);
+  // The one thing in quotes is Jev's to type, so that isn't planned either.
+  const quoted = app({
+    sight: true,
+    planner: () => assert.fail("planned a request Jev could do"),
+    replies: [chooseType(), field(), checked(0.95)],
+  });
+  await quoted.client.ask(typed);
+  assert.equal(quoted.log.planned, undefined);
+  assert.deepEqual(quoted.log.done, ["Done"]);
+});
+
+test("hybrid: when Jev misses, the planner is tried once and its plan is run", async () => {
+  const unsure = {
+    answers: {
+      operation: pick(ops, "CLICK", 0.3),
+      click_target: pick(["1", "2"], "1"),
+      effect_1: pick(effects, "none"),
+      effect_2: pick(effects, "none"),
+    },
+  };
+  for (const miss of [reply("LOOK"), unsure]) {
+    const { client, log } = app({
+      planner: { steps: ["Click the Dark mode button"] },
+      replies: [miss, reply("CLICK", "2"), reply("DONE")],
+    });
+    await client.ask("make it easier on my eyes");
+    assert.equal(log.planned.length, 1);
+    assert.equal(log.planned[0].text, "make it easier on my eyes");
+    // Jev was asked first, and nothing was clicked before the plan.
+    assert.equal(log.planned[0].asked, 1);
+    assert.equal(log.acts.length, 1);
+    assert.deepEqual(log.done, ["Done"]);
+    assert.deepEqual(log.errors, []);
+  }
+  // A window with no readable controls is a miss too.
+  const blank = app({
+    screens: [window(), settings],
+    planner: { steps: ["Click the Save button"] },
+    replies: [reply("CLICK", "1"), reply("DONE")],
+  });
+  await blank.client.ask("save it");
+  assert.equal(blank.log.planned.length, 1);
+  assert.deepEqual(blank.log.done, ["Done"]);
+});
+
+test("hybrid: a miss inside the plan stops there, and the planner isn’t asked twice", async () => {
+  const { client, log } = app({
+    planner: { steps: ["Click the Save button", "Click the Play button"] },
+    replies: [reply("LOOK"), reply("CLICK", "1"), reply("DONE"), reply("LOOK")],
+  });
+  await client.ask("play the next song");
+  assert.equal(log.planned.length, 1);
+  assert.equal(log.acts.length, 1);
+  assert.deepEqual(log.done, []);
+  assert.equal(log.errors.length, 1);
+  const stop = planStopped(log.errors[0]);
+  assert.deepEqual(
+    { index: stop.index, total: stop.total, step: stop.step },
+    { index: 2, total: 2, step: "Click the Play button" },
+  );
+  assert.match(stop.reason, /isn’t in the list Opensky can read/);
+  assert.match(log.errors[0], /Nothing more was done\.$/);
+});
+
+test("hybrid: after Jev has clicked, a miss ends the request without a plan", async () => {
+  const { client, log } = app({
+    planner: () => assert.fail("planned over a half-done request"),
+    replies: [reply("CLICK", "2"), reply("LOOK")],
+  });
+  await client.ask("turn on dark mode and play");
+  assert.equal(log.planned, undefined);
+  assert.equal(log.acts.length, 1);
+  assert.match(log.errors[0], /isn’t in the list/);
+  assert.equal(planStopped(log.errors[0]), null);
+});
+
+test("hybrid: a plan stops at the first step that fails, and says which", async () => {
+  const { client, log } = app({
+    planner: {
+      steps: [
+        "Click the Save button",
+        "Click the Play button",
+        'Type "10 lofi beats"',
+        "Press Enter",
+      ],
+    },
+    replies: [reply("CLICK", "1"), reply("DONE"), reply("LOOK")],
+  });
+  await client.ask(example);
+  assert.equal(log.acts.length, 1);
+  assert.deepEqual(log.done, []);
+  assert.equal(log.errors.length, 1);
+  const stop = planStopped(log.errors[0]);
+  assert.equal(stop.index, 2);
+  assert.equal(stop.total, 4);
+  assert.equal(stop.step, "Click the Play button");
+  // Nothing was typed or pressed after the step that failed.
+  assert.ok(!JSON.stringify(log.acts).includes("lofi"));
+  assert.ok(!JSON.stringify(log.acts).includes("enter"));
+});
+
+test("hybrid: taking over during a planned step pauses as it always does", async () => {
+  const { client, log } = app({
+    planner: { steps: ["Click the Save button", 'Type "10 lofi beats"'] },
+    replies: [reply("CLICK", "1"), reply("DONE")],
+    run: (steps) => {
+      if (steps[0].action === "type") throw Error("Paused · You took control");
+    },
+  });
+  await client.ask(example);
+  assert.deepEqual(log.errors, ["Paused · You took control"]);
+  assert.deepEqual(log.done, []);
+});
+
+test("hybrid: a plan that is refused, empty or stopped sends no input", async () => {
+  const refused = app({
+    planner: () => {
+      throw Error(
+        "The planner suggested a step Jev can’t carry out. Nothing was done.",
+      );
+    },
+  });
+  await refused.client.ask(example);
+  assert.deepEqual(refused.log.sent, []);
+  assert.deepEqual(refused.log.acts, []);
+  assert.match(refused.log.errors[0], /can’t carry out/);
+  assert.equal(planStopped(refused.log.errors[0]), null);
+  const none = app({ planner: { steps: [] } });
+  await none.client.ask(example);
+  assert.deepEqual(none.log.acts, []);
+  assert.match(none.log.errors[0], /Nothing was done/);
+  let release;
+  const waiting = new Promise((resolve) => (release = resolve));
+  const stopped = app({
+    planner: () => waiting,
+    at: (count, c) => {
+      // The picture is the first wait, the planner the second.
+      if (count === 2) c.interrupt();
+    },
+  });
+  const pending = stopped.client.ask(example);
+  await new Promise((resolve) => setImmediate(resolve));
+  release({ steps: ["Click the Save button"] });
+  await pending;
+  assert.equal(stopped.log.planned.length, 1);
+  assert.deepEqual(stopped.log.sent, []);
+  assert.deepEqual(stopped.log.acts, []);
+  assert.deepEqual(stopped.log.errors, []);
+  assert.deepEqual(stopped.log.done, []);
+});
+
+test("hybrid: without the switch there is no planner, and everything is as before", async () => {
+  // Unquoted text stays with Jev, which can’t write it.
+  const { client, log } = app({ replies: [reply("LOOK")] });
+  await client.ask(example);
+  assert.equal(log.planned, undefined);
+  assert.deepEqual(log.acts, []);
+  assert.match(log.errors[0], /isn’t in the list/);
+  assert.equal(planStopped(log.errors[0]), null);
+});
+
+test("by sight: when Jev is unsure from the names, it looks instead of giving up", async () => {
+  const doubt = () => {
+    const answer = reply("CLICK", "1");
+    answer.answers.operation = { ...answer.answers.operation, confidence: 0.3 };
+    return answer;
+  };
+  // Allowed to look: one picture, one click where Jev found it.
+  const looks = app({ sight: true, replies: [doubt(), found(), checked(0.9)] });
+  await looks.client.ask("click the search box");
+  assert.deepEqual(looks.log.errors, []);
+  assert.equal(looks.log.acts.length, 1);
+  assert.equal(looks.log.acts[0].steps[0].action, "click");
+  assert.deepEqual(looks.log.pictures, ["frame-1", "frame-2"]);
+  // Not allowed to look: it stops as before, and no picture is made.
+  const blind = app({ replies: [doubt()] });
+  await blind.client.ask("click the search box");
+  assert.match(blind.log.errors[0], /wasn’t sure/);
+  assert.equal(blind.log.pictures, undefined);
+  assert.deepEqual(blind.log.acts, []);
 });

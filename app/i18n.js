@@ -813,6 +813,50 @@ const korean = {
     "로컬 모델이 {seconds}초 안에 응답하지 않았습니다. 더 작은 모델을 사용하거나 요청을 줄여 보세요.",
   "Choose an installed Ollama model with vision support.":
     "설치된 Ollama 모델 중 화면을 볼 수 있는 모델을 선택하세요.",
+  "Jev needs button names": "Jev에 버튼 이름이 필요합니다",
+  "Share button names is off, so Jev has nothing to choose from. Nothing was clicked.":
+    "버튼 이름 공유가 꺼져 있어 Jev가 선택할 항목이 없습니다. 아무것도 클릭하지 않았습니다.",
+  "Open Settings": "설정 열기",
+  "Jev takes typed requests only. Voice stays off while you use it.":
+    "Jev는 입력한 요청만 받습니다. 사용하는 동안 음성은 꺼져 있습니다.",
+  "Fast, for typed requests. Button names go to TypeSafe.":
+    "빠르며, 입력한 요청에 사용됩니다. 버튼 이름이 TypeSafe로 전송됩니다.",
+  "Jev needs this. Names can include private text.":
+    "Jev에 필요합니다. 이름에 개인 정보가 포함될 수 있습니다.",
+  "Jev is stopped until this is back on.":
+    "이 설정을 다시 켤 때까지 Jev가 중지됩니다.",
+  "Let Jev see the screen": "Jev가 화면을 볼 수 있게 허용",
+  "Sends a picture of your screen to TypeSafe":
+    "화면 사진을 TypeSafe로 전송합니다",
+  "Encrypted on {computer}. Only ever sent to TypeSafe, never to Opensky. Continuing turns on Share button names, so those names go to TypeSafe.":
+    "{computer}에 암호화되어 저장됩니다. TypeSafe로만 전송되며 Opensky로는 전송되지 않습니다. 계속하면 버튼 이름 공유가 켜져 버튼 이름이 TypeSafe로 전송됩니다.",
+  "Picks from the names of what’s on screen. Typed requests only.":
+    "화면에 있는 항목의 이름 중에서 고릅니다. 입력한 요청만 받습니다.",
+  "Use a TypeSafe key beginning with apikey_.":
+    "apikey_로 시작하는 TypeSafe 키를 사용하세요.",
+  "Choose Jev for this key.": "이 키를 사용하려면 Jev를 선택하세요.",
+  "Jev can’t find that by name": "Jev가 이름으로 찾을 수 없습니다",
+  "It isn’t among the button names Opensky can read. Nothing was done. Jev can look instead, which sends a picture of your screen to TypeSafe.":
+    "Opensky가 읽을 수 있는 버튼 이름 중에 없습니다. 아무 작업도 하지 않았습니다. 대신 Jev가 화면을 볼 수 있으며, 이 경우 화면 사진이 TypeSafe로 전송됩니다.",
+  "Plan from a picture": "사진을 보고 계획 세우기",
+  "Sends your request and a picture of your screen to OpenRouter and the model’s company":
+    "요청과 화면 사진을 OpenRouter와 모델 제공 회사로 전송합니다",
+  "Asking OpenRouter": "OpenRouter에 묻는 중",
+  "Stopped at step {step} of {total}": "{total}단계 중 {step}단계에서 중지됨",
+  "“{name}” didn’t work, so nothing more was done.":
+    "“{name}” 단계가 잘되지 않아 이후 작업은 하지 않았습니다.",
+  "“{name}” isn’t among the button names Opensky can read, so nothing more was done. Jev can look instead, which sends a picture of your screen to TypeSafe.":
+    "“{name}” 단계는 Opensky가 읽을 수 있는 버튼 이름 중에 없어 이후 작업은 하지 않았습니다. 대신 Jev가 화면을 볼 수 있으며, 이 경우 화면 사진이 TypeSafe로 전송됩니다.",
+  "The planner couldn’t be reached. Nothing was done.":
+    "계획 모델에 연결할 수 없습니다. 아무 작업도 하지 않았습니다.",
+  "OpenRouter didn’t accept the key for planning. Nothing was done.":
+    "OpenRouter가 계획에 사용할 키를 받아들이지 않았습니다. 아무 작업도 하지 않았습니다.",
+  "OpenRouter turned the planning request away. Check your credit there. Nothing was done.":
+    "OpenRouter가 계획 요청을 거절했습니다. OpenRouter의 크레딧을 확인하세요. 아무 작업도 하지 않았습니다.",
+  "The planning model is busy right now. Nothing was done.":
+    "계획 모델이 지금 사용량이 많습니다. 아무 작업도 하지 않았습니다.",
+  "Planning needs an OpenRouter key. Nothing was done.":
+    "계획을 세우려면 OpenRouter 키가 필요합니다. 아무 작업도 하지 않았습니다.",
 };
 
 const simplifiedChinese = {
@@ -1634,6 +1678,48 @@ const simplifiedChinese = {
     "本地模型超过 {seconds} 秒未回复。请换用更小的模型或缩短请求。",
   "Choose an installed Ollama model with vision support.":
     "请从已安装的 Ollama 模型中选择能看懂屏幕内容的模型。",
+  "Jev needs button names": "Jev 需要按钮名称",
+  "Share button names is off, so Jev has nothing to choose from. Nothing was clicked.":
+    "共享按钮名称已关闭，Jev 没有可选择的内容。没有点击任何东西。",
+  "Open Settings": "打开设置",
+  "Jev takes typed requests only. Voice stays off while you use it.":
+    "Jev 只接受打字输入的请求。使用期间语音保持关闭。",
+  "Fast, for typed requests. Button names go to TypeSafe.":
+    "速度快，用于打字输入的请求。按钮名称会发送给 TypeSafe。",
+  "Jev needs this. Names can include private text.":
+    "Jev 需要此项。名称可能包含私人文字。",
+  "Jev is stopped until this is back on.": "重新开启此项之前，Jev 会停止工作。",
+  "Let Jev see the screen": "允许 Jev 查看屏幕",
+  "Sends a picture of your screen to TypeSafe": "将屏幕图片发送给 TypeSafe",
+  "Encrypted on {computer}. Only ever sent to TypeSafe, never to Opensky. Continuing turns on Share button names, so those names go to TypeSafe.":
+    "在{computer}上加密保存。只会发送给 TypeSafe，绝不会发送给 Opensky。继续后会开启共享按钮名称，这些名称会发送给 TypeSafe。",
+  "Picks from the names of what’s on screen. Typed requests only.":
+    "从屏幕上内容的名称中选择。只接受打字输入的请求。",
+  "Use a TypeSafe key beginning with apikey_.":
+    "请使用以 apikey_ 开头的 TypeSafe 密钥。",
+  "Choose Jev for this key.": "要使用此密钥，请选择 Jev。",
+  "Jev can’t find that by name": "Jev 无法按名称找到它",
+  "It isn’t among the button names Opensky can read. Nothing was done. Jev can look instead, which sends a picture of your screen to TypeSafe.":
+    "它不在 Opensky 能读取的按钮名称中。没有执行任何操作。Jev 可以改为查看屏幕，这会将屏幕图片发送给 TypeSafe。",
+  "Plan from a picture": "根据屏幕图片制定计划",
+  "Sends your request and a picture of your screen to OpenRouter and the model’s company":
+    "将你的请求和屏幕图片发送给 OpenRouter 及模型所属公司",
+  "Asking OpenRouter": "正在询问 OpenRouter",
+  "Stopped at step {step} of {total}": "在第 {step} 步（共 {total} 步）停止",
+  "“{name}” didn’t work, so nothing more was done.":
+    "“{name}”没有成功，因此没有再执行任何操作。",
+  "“{name}” isn’t among the button names Opensky can read, so nothing more was done. Jev can look instead, which sends a picture of your screen to TypeSafe.":
+    "“{name}”不在 Opensky 能读取的按钮名称中，因此没有再执行任何操作。Jev 可以改为查看屏幕，这会将屏幕图片发送给 TypeSafe。",
+  "The planner couldn’t be reached. Nothing was done.":
+    "无法连接到规划模型。没有执行任何操作。",
+  "OpenRouter didn’t accept the key for planning. Nothing was done.":
+    "OpenRouter 没有接受用于规划的密钥。没有执行任何操作。",
+  "OpenRouter turned the planning request away. Check your credit there. Nothing was done.":
+    "OpenRouter 拒绝了规划请求。请检查你在那里的余额。没有执行任何操作。",
+  "The planning model is busy right now. Nothing was done.":
+    "规划模型现在繁忙。没有执行任何操作。",
+  "Planning needs an OpenRouter key. Nothing was done.":
+    "规划需要 OpenRouter 密钥。没有执行任何操作。",
 };
 
 const traditionalChinese = {
@@ -2456,6 +2542,48 @@ const traditionalChinese = {
     "本機模型超過 {seconds} 秒仍未回覆。請改用較小的模型或縮短請求。",
   "Choose an installed Ollama model with vision support.":
     "請從已安裝的 Ollama 模型中選擇能看懂螢幕內容的模型。",
+  "Jev needs button names": "Jev 需要按鈕名稱",
+  "Share button names is off, so Jev has nothing to choose from. Nothing was clicked.":
+    "分享按鈕名稱已關閉，Jev 沒有可選擇的內容。沒有點按任何東西。",
+  "Open Settings": "開啟設定",
+  "Jev takes typed requests only. Voice stays off while you use it.":
+    "Jev 只接受打字輸入的要求。使用期間語音保持關閉。",
+  "Fast, for typed requests. Button names go to TypeSafe.":
+    "速度快，用於打字輸入的要求。按鈕名稱會傳送給 TypeSafe。",
+  "Jev needs this. Names can include private text.":
+    "Jev 需要此項。名稱可能包含私人內容。",
+  "Jev is stopped until this is back on.": "重新開啟此項之前，Jev 會停止運作。",
+  "Let Jev see the screen": "允許 Jev 檢視螢幕",
+  "Sends a picture of your screen to TypeSafe": "將螢幕圖片傳送給 TypeSafe",
+  "Encrypted on {computer}. Only ever sent to TypeSafe, never to Opensky. Continuing turns on Share button names, so those names go to TypeSafe.":
+    "在{computer}上加密儲存。只會傳送給 TypeSafe，絕不會傳送給 Opensky。繼續後會開啟分享按鈕名稱，這些名稱會傳送給 TypeSafe。",
+  "Picks from the names of what’s on screen. Typed requests only.":
+    "從螢幕上內容的名稱中選擇。只接受打字輸入的要求。",
+  "Use a TypeSafe key beginning with apikey_.":
+    "請使用以 apikey_ 開頭的 TypeSafe 金鑰。",
+  "Choose Jev for this key.": "若要使用此金鑰，請選擇 Jev。",
+  "Jev can’t find that by name": "Jev 無法依名稱找到它",
+  "It isn’t among the button names Opensky can read. Nothing was done. Jev can look instead, which sends a picture of your screen to TypeSafe.":
+    "它不在 Opensky 能讀取的按鈕名稱中。沒有執行任何操作。Jev 可以改為檢視螢幕，這會將螢幕圖片傳送給 TypeSafe。",
+  "Plan from a picture": "依螢幕圖片擬定計畫",
+  "Sends your request and a picture of your screen to OpenRouter and the model’s company":
+    "將你的要求和螢幕圖片傳送給 OpenRouter 及模型所屬公司",
+  "Asking OpenRouter": "正在詢問 OpenRouter",
+  "Stopped at step {step} of {total}": "在第 {step} 步（共 {total} 步）停止",
+  "“{name}” didn’t work, so nothing more was done.":
+    "「{name}」沒有成功，因此沒有再執行任何操作。",
+  "“{name}” isn’t among the button names Opensky can read, so nothing more was done. Jev can look instead, which sends a picture of your screen to TypeSafe.":
+    "「{name}」不在 Opensky 能讀取的按鈕名稱中，因此沒有再執行任何操作。Jev 可以改為檢視螢幕，這會將螢幕圖片傳送給 TypeSafe。",
+  "The planner couldn’t be reached. Nothing was done.":
+    "無法連線到規劃模型。沒有執行任何操作。",
+  "OpenRouter didn’t accept the key for planning. Nothing was done.":
+    "OpenRouter 沒有接受用於規劃的金鑰。沒有執行任何操作。",
+  "OpenRouter turned the planning request away. Check your credit there. Nothing was done.":
+    "OpenRouter 拒絕了規劃要求。請檢查你在那裡的餘額。沒有執行任何操作。",
+  "The planning model is busy right now. Nothing was done.":
+    "規劃模型現在忙碌中。沒有執行任何操作。",
+  "Planning needs an OpenRouter key. Nothing was done.":
+    "規劃需要 OpenRouter 金鑰。沒有執行任何操作。",
 };
 
 const translations = {

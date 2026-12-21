@@ -264,6 +264,12 @@ const pages = {
             attempt((value) => set("speed", value)),
           ),
         ),
+      prefs.provider === "jev" &&
+        tip(
+          tr(
+            "Jev takes typed requests only. Voice stays off while you use it.",
+          ),
+        ),
       pair &&
         toggles(
           tr("Live conversation"),
@@ -342,6 +348,29 @@ const pages = {
           }
         }),
       );
+    // With TYPESAFE_API_KEY set, the row connects. Otherwise it asks for
+    // the key. Either way it says first where button names will go.
+    const ready = prefs.credentials.jev?.env;
+    const jev =
+      prefs.provider !== "jev" &&
+      opens(
+        "Jev",
+        tr("Fast, for typed requests. Button names go to TypeSafe."),
+        ready
+          ? quietly(async () => {
+              jev.disabled = true;
+              try {
+                if (
+                  (await connect("jev", prefs.models.jev)) &&
+                  page === "switch"
+                )
+                  go("ai");
+              } finally {
+                jev.disabled = false;
+              }
+            })
+          : setup("key"),
+      );
     return [
       opens("ChatGPT", tr("Uses the plan you already have"), setup("chatgpt")),
       opens(
@@ -350,6 +379,7 @@ const pages = {
         setup("local"),
       ),
       router,
+      jev,
       opens(
         tr("API key"),
         tr("OpenAI, Google, OpenRouter, Vercel and more"),
@@ -561,9 +591,38 @@ const pages = {
         prefs.provider !== "minicpm" &&
         toggles(
           tr("Share button names"),
-          tr("Helps your AI find things. Names can include private text."),
+          tr(
+            prefs.provider === "jev"
+              ? "Jev needs this. Names can include private text."
+              : "Helps your AI find things. Names can include private text.",
+          ),
           prefs.shareControls,
           attempt((on) => set("shareControls", on)),
+        ),
+      prefs.provider === "jev" &&
+        !prefs.shareControls &&
+        tip(tr("Jev is stopped until this is back on."), "warn"),
+      // Only Jev has this, and it starts off: a picture goes further than names.
+      prefs.provider === "jev" &&
+        toggles(
+          tr("Let Jev see the screen"),
+          tr("Sends a picture of your screen to TypeSafe"),
+          prefs.jevSight,
+          attempt((on) => set("jevSight", on)),
+        ),
+      // A vision model on OpenRouter plans, Jev does the steps. Only where
+      // there is an OpenRouter key to use, and it starts off: it sends a
+      // picture to other companies than TypeSafe.
+      prefs.provider === "jev" &&
+        (prefs.credentials.openrouter?.saved ||
+          prefs.credentials.openrouter?.env) &&
+        toggles(
+          tr("Plan from a picture"),
+          tr(
+            "Sends your request and a picture of your screen to OpenRouter and the model’s company",
+          ),
+          prefs.jevPlanner,
+          attempt((on) => set("jevPlanner", on)),
         ),
       section("updates", tr("Updates"), ""),
       opens(tr("Set up again"), "", () =>

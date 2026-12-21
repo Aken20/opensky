@@ -58,4 +58,4 @@ class OpenRouterText extends WhisperGateway {
     return settings(this.model);
   }
 }
-module.exports = { OpenRouter, OpenRouterText, catalog, routes };
+module.exports = { OpenRouter, OpenRouterText, catalog, routes, settings };

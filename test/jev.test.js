@@ -991,3 +991,33 @@ test("sight questions carry the request and the actions already done", () => {
     undefined,
   );
 });
+
+test("a failed request says whether Jev was late or unreachable, and keeps only the reason", async () => {
+  const body = jev.decisionRequest({ goal: "Save", items: [] });
+  const late = Object.assign(Error("secret detail"), { name: "TimeoutError" });
+  await assert.rejects(
+    jev.ask(body, {
+      key: "k",
+      fetch: async () => {
+        throw late;
+      },
+    }),
+    (error) =>
+      error.message === "Jev took too long to answer. Nothing was done." &&
+      error.cause === "TimeoutError",
+  );
+  const down = Object.assign(TypeError("fetch failed"), {
+    cause: { code: "ENOTFOUND", message: "secret detail" },
+  });
+  await assert.rejects(
+    jev.ask(body, {
+      key: "k",
+      fetch: async () => {
+        throw down;
+      },
+    }),
+    (error) =>
+      error.message === "The request to Jev failed. Nothing was done." &&
+      error.cause === "TypeError ENOTFOUND",
+  );
+});

@@ -19,6 +19,8 @@ const checks = {
   openrouter: () => ["https://openrouter.ai/api/v1/key"],
   vercel: () => ["https://ai-gateway.vercel.sh/v1/credits"],
   deepseek: () => ["https://api.deepseek.com/models"],
+  // TypeSafe's list of models. A wrong key gets 401.
+  jev: () => ["https://api.typesafe.ai/v1/models"],
 };
 checks.api = checks.openai;
 checks.google = checks.gemini;

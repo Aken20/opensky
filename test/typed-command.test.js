@@ -7,6 +7,8 @@ const { createRequire } = require("node:module");
 const { compileFunction } = require("node:vm");
 const { EventEmitter } = require("node:events");
 const { setImmediate: tick } = require("node:timers/promises");
+// Read before the stand-in below replaces the module.
+const { unnamed, planStopped } = require("../app/jev-client");
 
 function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   const ipcMain = new EventEmitter();
@@ -45,6 +47,13 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
       dipToScreenRect: (_, rect) => rect,
     },
     systemPreferences: { isTrustedAccessibilityClient: () => true },
+    // A stand-in for the picture the app resizes before it sends one.
+    nativeImage: {
+      createFromDataURL: () => ({
+        getSize: () => ({ width: 1000, height: 800 }),
+        toJPEG: () => Buffer.from("resized picture"),
+      }),
+    },
   });
   stub("../app/updates", { Updates: class {} });
   stub("../app/native", driver);
@@ -69,19 +78,24 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     jevLaunch: () => options.jev ?? "",
     jevSight: () => options.sight === true,
     availableKey: () => (options.nothingSaved ? undefined : "chatgpt"),
-    readKey: () => options.savedKey ?? "",
+    readKey: (id) => options.keys?.[id] ?? options.savedKey ?? "",
     modelSettings: () => options.models ?? {},
     slots: options.slots ?? {},
   });
   stub("../app/codex", { Subscription: Client });
   if (options.JevClient)
-    stub("../app/jev-client", { JevClient: options.JevClient });
+    stub("../app/jev-client", {
+      JevClient: options.JevClient,
+      unnamed,
+      planStopped,
+    });
   const main = require.resolve("../app/main");
   // A real command must come from the bar's main frame.
   const ends = new EventEmitter();
   const webContents = {
     mainFrame: {},
     send(_channel, name, data) {
+      (webContents.sent ??= []).push([name, data]);
       if (name === "end") {
         webContents.last = data;
         ends.emit("end", data);
@@ -99,10 +113,11 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
       bar=fakeBar;
       visibility={park(){},restore(){}};
       guard.read=async()=>"same";
+      if (saved) config={...config,...saved};
     `,
-    ["require", "__dirname", "fakeBar"],
+    ["require", "__dirname", "fakeBar", "saved"],
     { filename: main },
-  )(createRequire(main), path.dirname(main), fakeBar);
+  )(createRequire(main), path.dirname(main), fakeBar, options.config);
   const [command] = ipcMain.listeners("command");
   const submit = (event, input) =>
     command(
@@ -111,6 +126,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     );
   const [next] = ipcMain.listeners("next");
   submit.last = () => webContents.last;
+  submit.sent = () => webContents.sent ?? [];
   submit.next = (act) =>
     new Promise((resolve) => {
       ends.once("end", resolve);
@@ -492,4 +508,319 @@ test("started for Jev with nothing saved, a typed request still reaches Jev", as
   });
   await command({}, "Turn on dark mode");
   assert.deepEqual(made, ["k-test"]);
+});
+
+test("chosen in Settings, Jev answers with its saved key and sees only when allowed", async (t) => {
+  const made = [];
+  const client = (name) =>
+    class {
+      constructor(key, callbacks) {
+        made.push({ name, key, callbacks });
+      }
+      ask(text) {
+        made.at(-1).asked = text;
+        return Promise.resolve();
+      }
+      fail() {}
+    };
+  const chosen = (config) =>
+    loadCommand(t, client("other"), {}, undefined, {
+      JevClient: client("jev"),
+      savedKey: "apikey_saved",
+      slots: { jev: "typesafeSecret" },
+      models: { jev: "jev-1.16.0" },
+      config: { provider: "jev", shareControls: true, ...config },
+    });
+  await chosen()({}, "Turn on dark mode");
+  assert.equal(made[0].name, "jev");
+  assert.equal(made[0].key, "apikey_saved");
+  assert.equal(made[0].asked, "Turn on dark mode");
+  assert.equal(made[0].callbacks.model, undefined);
+  assert.equal(typeof made[0].callbacks.switchApp, "function");
+  // Pictures need their own yes.
+  assert.equal(made[0].callbacks.sight, undefined);
+  await chosen({ jevSight: true })({}, "Press play");
+  assert.equal(typeof made[1].callbacks.sight, "function");
+});
+
+test("with Share button names off, Jev is never asked and the bar says why", async (t) => {
+  const made = [];
+  class Jev {
+    constructor() {
+      made.push(this);
+    }
+    ask() {
+      return Promise.resolve();
+    }
+    fail() {}
+  }
+  const stopped = loadCommand(t, Jev, {}, undefined, {
+    JevClient: Jev,
+    savedKey: "apikey_saved",
+    slots: { jev: "typesafeSecret" },
+    config: { provider: "jev", shareControls: false, jevSight: true },
+  });
+  await stopped({}, "Turn on dark mode");
+  assert.equal(made.length, 0);
+  const { kind, notice } = stopped.last();
+  assert.equal(kind, "notice");
+  assert.equal(notice.title, "Jev needs button names");
+  // The request is over: the bar was reset after it started working, so
+  // it isn't left working behind the notice.
+  const names = stopped.sent().map(([name]) => name);
+  assert(names.lastIndexOf("reset") > names.lastIndexOf("busy"));
+  assert(names.lastIndexOf("end") > names.lastIndexOf("reset"));
+  assert.deepEqual(notice.right, {
+    label: "Open Settings",
+    act: "settings",
+    page: "more",
+  });
+});
+
+test("when names aren’t enough and pictures are off, the bar offers the picture switch", async (t) => {
+  const missing =
+    "The control for this isn’t in the list Opensky can read. Nothing was done.";
+  class Jev {
+    constructor(_, callbacks) {
+      this.callbacks = callbacks;
+    }
+    ask() {
+      this.callbacks.error(missing);
+      return Promise.resolve();
+    }
+    fail() {}
+    close() {}
+  }
+  const chosen = (config) =>
+    loadCommand(t, Jev, {}, undefined, {
+      JevClient: Jev,
+      savedKey: "apikey_saved",
+      slots: { jev: "typesafeSecret" },
+      config: { provider: "jev", shareControls: true, ...config },
+    });
+  const off = chosen();
+  await off({}, "Open the first result");
+  assert.equal(off.last().notice.title, "Jev can’t find that by name");
+  assert.match(
+    off.last().notice.text,
+    /sends a picture of your screen to TypeSafe/,
+  );
+  assert.deepEqual(off.last().notice.right, {
+    label: "Open Settings",
+    act: "settings",
+    page: "more",
+  });
+  // With pictures already allowed there is nothing to offer.
+  const on = chosen({ jevSight: true });
+  await on({}, "Open the first result");
+  assert.equal(on.last().notice.title, "That didn’t work");
+  // Started from a terminal, Settings has no switch for it.
+  const started = loadCommand(t, Jev, {}, undefined, {
+    jev: "k-test",
+    JevClient: Jev,
+  });
+  await started({}, "Open the first result");
+  assert.equal(started.last().notice.title, "That didn’t work");
+});
+
+// “Plan from a picture”: a vision model on OpenRouter plans, Jev does the steps.
+function hybrid(t, { config, keys, ...options } = {}) {
+  const made = [];
+  class Jev {
+    constructor(key, callbacks) {
+      made.push({ key, callbacks });
+    }
+    ask() {
+      return Promise.resolve();
+    }
+    fail() {}
+    close() {}
+  }
+  const command = loadCommand(t, Jev, {}, undefined, {
+    JevClient: Jev,
+    slots: { jev: "typesafeSecret", openrouter: "routerSecret" },
+    keys: { jev: "apikey_typesafe", openrouter: "sk-or-router", ...keys },
+    models: { openrouter: "thinkingmachines/inkling-2-mini" },
+    config: {
+      provider: "jev",
+      shareControls: true,
+      jevPlanner: true,
+      ...config,
+    },
+    ...options,
+  });
+  return { command, made };
+}
+
+test("Jev gets a planner only with the switch on, Share button names on and Jev as the saved AI", async (t) => {
+  const planner = async (options) => {
+    const { command, made } = hybrid(t, options);
+    await command({}, "Turn on dark mode");
+    return made[0].callbacks.planner;
+  };
+  assert.equal(typeof (await planner()), "function");
+  for (const config of [
+    { jevPlanner: false },
+    { jevPlanner: undefined },
+    // Only the switch itself counts, not something that looks like yes.
+    { jevPlanner: "true" },
+    { jevPlanner: 1 },
+    { provider: "chatgpt" },
+  ])
+    assert.equal(await planner({ config }), undefined, JSON.stringify(config));
+  // Started from a terminal, Settings has no switch for it.
+  assert.equal(await planner({ jev: "k-test" }), undefined);
+  // Pictures to TypeSafe are a separate yes, and neither needs the other.
+  const { command, made } = hybrid(t);
+  await command({}, "Turn on dark mode");
+  assert.equal(made[0].callbacks.sight, undefined);
+  assert.equal(typeof made[0].callbacks.planner, "function");
+});
+
+test("with Share button names off, nothing is planned and nothing is sent", async (t) => {
+  const fetched = t.mock.method(globalThis, "fetch", async () =>
+    assert.fail("sent something"),
+  );
+  const { command, made } = hybrid(t, { config: { shareControls: false } });
+  await command({}, "search for 10 lofi beats in youtube");
+  assert.equal(made.length, 0);
+  assert.equal(command.last().notice.title, "Jev needs button names");
+  assert.equal(fetched.mock.callCount(), 0);
+});
+
+test("the plan is asked of OpenRouter alone, with its own key, the saved model and one resized picture", async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    sent.push({ url: String(url), init });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                possible: true,
+                steps: [
+                  "Open Chrome",
+                  "Click the search box",
+                  'Type "10 lofi beats"',
+                  "Press Enter",
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    };
+  });
+  const { command, made } = hybrid(t);
+  await command({}, "Turn on dark mode");
+  const plan = await made[0].callbacks.planner(
+    "search for 10 lofi beats in youtube",
+    { frame: "data:image/jpeg;base64,c2NyZWVu" },
+  );
+  assert.deepEqual(plan.steps, [
+    "Open Chrome",
+    "Click the search box",
+    'Type "10 lofi beats"',
+    "Press Enter",
+  ]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, "https://openrouter.ai/api/v1/chat/completions");
+  assert.equal(sent[0].init.redirect, "error");
+  assert.equal(sent[0].init.headers.Authorization, "Bearer sk-or-router");
+  const text = sent[0].init.body;
+  // Jev’s own key belongs to TypeSafe and goes nowhere else.
+  assert.ok(!text.includes("apikey_typesafe"));
+  assert.ok(!JSON.stringify(sent[0].init.headers).includes("apikey_typesafe"));
+  const body = JSON.parse(text);
+  assert.equal(body.model, "thinkingmachines/inkling-2-mini");
+  assert.deepEqual(body.provider, { only: ["deepinfra"] });
+  const pictures = body.messages
+    .flatMap((message) =>
+      Array.isArray(message.content) ? message.content : [],
+    )
+    .filter((part) => part.type === "image_url");
+  assert.equal(pictures.length, 1);
+  // The copy sized for the model, not the picture the app keeps.
+  assert.equal(
+    pictures[0].image_url.url,
+    "data:image/jpeg;base64," +
+      Buffer.from("resized picture").toString("base64"),
+  );
+  assert.ok(!text.includes("c2NyZWVu"));
+});
+
+test("without an OpenRouter key the planner sends nothing", async (t) => {
+  const fetched = t.mock.method(globalThis, "fetch", async () =>
+    assert.fail("sent something"),
+  );
+  const { command, made } = hybrid(t, { keys: { openrouter: "" } });
+  await command({}, "Turn on dark mode");
+  await assert.rejects(
+    made[0].callbacks.planner("search for cats", {
+      frame: "data:image/jpeg;base64,c2NyZWVu",
+    }),
+    /OpenRouter key/,
+  );
+  assert.equal(fetched.mock.callCount(), 0);
+});
+
+test("when a planned step fails, the bar says which step and that nothing more was done", async (t) => {
+  const failing = (message, config) => {
+    class Jev {
+      constructor(_, callbacks) {
+        this.callbacks = callbacks;
+      }
+      ask() {
+        this.callbacks.error(message);
+        return Promise.resolve();
+      }
+      fail() {}
+      close() {}
+    }
+    return loadCommand(t, Jev, {}, undefined, {
+      JevClient: Jev,
+      savedKey: "apikey_saved",
+      slots: { jev: "typesafeSecret" },
+      config: {
+        provider: "jev",
+        shareControls: true,
+        jevPlanner: true,
+        ...config,
+      },
+    });
+  };
+  const unsure = failing(
+    "Plan step 2 of 4 didn’t work: Click the search box\nJev wasn’t sure what to do next. Nothing more was done.",
+  );
+  await unsure({}, "search for 10 lofi beats in youtube");
+  const { kind, notice } = unsure.last();
+  assert.equal(kind, "notice");
+  assert.equal(notice.title, "Stopped at step 2 of 4");
+  assert.match(notice.text, /“Click the search box” didn’t work/);
+  assert.match(notice.text, /nothing more was done/);
+  assert.match(notice.text, /Jev wasn’t sure what to do next\.$/);
+  assert.deepEqual(notice.right, { label: "Try again", act: "retry" });
+  assert.deepEqual(notice.left, { label: "OK", act: "dismiss" });
+  // Names weren’t enough for that step: the picture switch is the way on.
+  const byName =
+    "Plan step 2 of 4 didn’t work: Click the search box\nThe control for this isn’t in the list Opensky can read. Nothing more was done.";
+  const names = failing(byName);
+  await names({}, "search for 10 lofi beats in youtube");
+  assert.equal(names.last().notice.title, "Stopped at step 2 of 4");
+  assert.match(names.last().notice.text, /picture of your screen to TypeSafe/);
+  assert.deepEqual(names.last().notice.right, {
+    label: "Open Settings",
+    act: "settings",
+    page: "more",
+  });
+  // With pictures already allowed there is nothing more to offer.
+  const seeing = failing(byName, { jevSight: true });
+  await seeing({}, "search for 10 lofi beats in youtube");
+  assert.deepEqual(seeing.last().notice.right, {
+    label: "Try again",
+    act: "retry",
+  });
 });

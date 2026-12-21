@@ -3773,7 +3773,8 @@
               dock(bar("listen"));
               talk = true;
             },
-            work: () => dock(bar("work", "Reading your budget", { w: 340 })),
+            work: () =>
+              dock(bar("work", S.doing || "Reading your budget", { w: 340 })),
             reply: () => {
               $("#over1").insertAdjacentHTML(
                 "beforeend",
@@ -3886,6 +3887,41 @@
                   "It may have been deleted or replaced. Paste a new one to carry on.",
                   b1("Not now", 'data-m="idle"') +
                     b2("Paste a new key", 'data-go="key"'),
+                ),
+              ),
+            nonames: () =>
+              dock(
+                note(
+                  "Jev needs button names",
+                  "Share button names is off, so Jev has nothing to choose from. Nothing was clicked.",
+                  b1("Not now", 'data-m="idle"') +
+                    b2("Open Settings", 'data-pg="more"'),
+                ),
+              ),
+            planstep: () =>
+              dock(
+                note(
+                  "Stopped at step 2 of 4",
+                  "“Click the search box” didn’t work, so nothing more was done. Jev wasn’t sure what to do next.",
+                  b1("OK", 'data-m="idle"') + b2("Try again", 'data-m="work"'),
+                ),
+              ),
+            planstepnames: () =>
+              dock(
+                note(
+                  "Stopped at step 2 of 4",
+                  "“Click the search box” isn’t among the button names Opensky can read, so nothing more was done. Jev can look instead, which sends a picture of your screen to TypeSafe.",
+                  b1("OK", 'data-m="idle"') +
+                    b2("Open Settings", 'data-pg="more"'),
+                ),
+              ),
+            nosight: () =>
+              dock(
+                note(
+                  "Jev can’t find that by name",
+                  "It isn’t among the button names Opensky can read. Nothing was done. Jev can look instead, which sends a picture of your screen to TypeSafe.",
+                  b1("Not now", 'data-m="idle"') +
+                    b2("Open Settings", 'data-pg="more"'),
                 ),
               ),
             limit: () =>
@@ -4287,13 +4323,13 @@
                     ),
                   )
                 : ""
-            }${S.liveOk ? line("Live conversation", S.live ? `Your voice and screen go to ${S.ai} while you talk` : "Follows along as you talk. Costs more.", sw(S.live, "live", "Live conversation")) : ""}`,
+            }${S.ai === "TypeSafe" ? '<p class="tip">Jev takes typed requests only. Voice stays off while you use it.</p>' : ""}${S.liveOk ? line("Live conversation", S.live ? `Your voice and screen go to ${S.ai} while you talk` : "Follows along as you talk. Costs more.", sw(S.live, "live", "Live conversation")) : ""}`,
           );
         },
         switch() {
           return page(
             "Switch AI",
-            `${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${S.ai !== "OpenRouter" ? link("OpenRouter", "Key from OPENROUTER_API_KEY", "", 'data-a="useRouter"') : ""}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>`,
+            `${link("ChatGPT", "Uses the plan you already have", "", 'data-go="chatgpt"')}${link("On " + here(), "Private and free. One 1.9 GB download.", "", 'data-go="local"')}${S.ai !== "OpenRouter" ? link("OpenRouter", "Key from OPENROUTER_API_KEY", "", 'data-a="useRouter"') : ""}${S.ai !== "TypeSafe" ? link("Jev", "Fast, for typed requests. Button names go to TypeSafe.", "", 'data-go="key"') : ""}${link("API key", "OpenAI, Google, OpenRouter, Vercel and more", "", 'data-go="key"')}${link("Your own server", "On your network or online", "", 'data-go="server"')}<p class="tip">Your current AI stays connected until the new one works.</p>`,
             "ai",
           );
         },
@@ -4387,7 +4423,7 @@
         more() {
           return page(
             "More",
-            `${link("What you can say", "Quick commands that skip your AI", "", 'data-pg="cmds"')}${link("Instructions", "How Opensky should work with you", "", 'data-pg="inst"')}${line("Slower mouse", "So you can follow along", sw(S.set.slow, "slow", "Slower mouse"))}${line("Share button names", "Helps your AI find things. Names can include private text.", sw(S.set.names, "names", "Share button names"))}${link("Updates", "Up to date", "", 'data-pg="upd"')}${link("Set up again", "", "", 'data-go="welcome"')}`,
+            `${link("What you can say", "Quick commands that skip your AI", "", 'data-pg="cmds"')}${link("Instructions", "How Opensky should work with you", "", 'data-pg="inst"')}${line("Slower mouse", "So you can follow along", sw(S.set.slow, "slow", "Slower mouse"))}${line("Share button names", S.ai === "TypeSafe" ? "Jev needs this. Names can include private text." : "Helps your AI find things. Names can include private text.", sw(S.set.names, "names", "Share button names"))}${S.ai === "TypeSafe" ? (S.set.names ? "" : '<p class="tip w">Jev is stopped until this is back on.</p>') + line("Let Jev see the screen", "Sends a picture of your screen to TypeSafe", sw(S.set.sight, "sight", "Let Jev see the screen")) + (S.routerKey ? line("Plan from a picture", "Sends your request and a picture of your screen to OpenRouter and the model’s company", sw(S.set.plan, "plan", "Plan from a picture")) : "") : ""}${link("Updates", "Up to date", "", 'data-pg="upd"')}${link("Set up again", "", "", 'data-go="welcome"')}`,
           );
         },
         cmds() {
@@ -4577,6 +4613,16 @@
           [["Claude Haiku 5.5", "Sees your screen, and answers quickly."]],
         ],
         [
+          /^apikey_/,
+          "TypeSafe",
+          [
+            [
+              "Jev 1.16",
+              "Picks from the names of what’s on screen. Typed requests only.",
+            ],
+          ],
+        ],
+        [
           /^$/,
           "DeepSeek",
           [["DeepSeek Flash", "Sees your screen, and answers quickly."]],
@@ -4607,7 +4653,7 @@
           m = PROV.find((x) => (name ? x[1] === name : v && x[0].test(v)));
         $("#safe").innerHTML =
           I.pad +
-          `<span>Encrypted on ${here()}. Only ever sent to ${m ? m[1] : "the service it belongs to"}, never to us.</span>`;
+          `<span>Encrypted on ${here()}. Only ever sent to ${m ? m[1] : "the service it belongs to"}, never to us.${m && m[1] === "TypeSafe" ? " Continuing turns on Share button names, so those names go to TypeSafe." : ""}</span>`;
         $("#tag").innerHTML = m ? `<i class="st ok"></i>${m[1]}` : "";
         $("#nx").disabled = true;
         if (m) {
@@ -5322,6 +5368,17 @@
           liveOk: true,
           pair: ["Gemini 4 Live", "Gemini 4 Neon"],
         });
+      const jev = (names = true, routerKey = false) => {
+        Object.assign(S, {
+          ai: "TypeSafe",
+          model: "Jev 1.16",
+          live: false,
+          liveOk: false,
+          // The planning switch needs an OpenRouter key to be there.
+          routerKey,
+        });
+        S.set.names = names;
+      };
       /* screens:start */
       const SCREENS = [
         [
@@ -5506,6 +5563,17 @@
                 at("ai");
                 A.key();
                 press("[data-k^=sk-or]");
+              },
+            ],
+            [
+              "key-typesafe",
+              "API key: TypeSafe",
+              "Says that continuing shares button names with TypeSafe.",
+              () => {
+                at("ai");
+                A.key();
+                $("#k").value = "apikey_sample-key";
+                detect($("#k").value);
               },
             ],
             [
@@ -5714,6 +5782,17 @@
               () => mode("work"),
             ],
             [
+              "bar-planning",
+              "Planning for Jev",
+              "Names OpenRouter while the request and a picture are there.",
+              () => {
+                jev(true, true);
+                S.set.plan = true;
+                S.doing = "Asking OpenRouter";
+                mode("work");
+              },
+            ],
+            [
               "bar-pointer",
               "Its own pointer",
               "Opensky shows where it acts. Your mouse stays yours.",
@@ -5862,6 +5941,15 @@
               },
             ],
             [
+              "settings-ai-jev",
+              "Your AI with Jev",
+              "One model, and one line that says it is typed only.",
+              () => {
+                jev();
+                sett("ai");
+              },
+            ],
+            [
               "settings-switch",
               "Switch AI",
               "The same four ways as setup.",
@@ -5942,6 +6030,33 @@
               "More",
               "Everything most people never need.",
               () => sett("more"),
+            ],
+            [
+              "settings-more-jev",
+              "More with Jev",
+              "The picture switch appears only with Jev, and starts off.",
+              () => {
+                jev();
+                sett("more");
+              },
+            ],
+            [
+              "settings-more-jev-plan",
+              "More with Jev and an OpenRouter key",
+              "The planning switch starts off, and says who gets the picture.",
+              () => {
+                jev(true, true);
+                sett("more");
+              },
+            ],
+            [
+              "settings-more-jev-off",
+              "More with Jev: names off",
+              "Says in place that Jev is stopped.",
+              () => {
+                jev(false);
+                sett("more");
+              },
             ],
             [
               "settings-commands",
@@ -6115,6 +6230,42 @@
               },
             ],
             [
+              "off-names",
+              "Jev without button names",
+              "Says nothing was clicked, and where to turn it back on.",
+              () => {
+                jev(false);
+                mode("nonames");
+              },
+            ],
+            [
+              "off-sight",
+              "Jev can’t find it by name",
+              "Offers the picture switch, and says what turning it on sends.",
+              () => {
+                jev();
+                mode("nosight");
+              },
+            ],
+            [
+              "off-plan-step",
+              "A planned step didn’t work",
+              "Says which step stopped it, and that nothing came after.",
+              () => {
+                jev(true, true);
+                mode("planstep");
+              },
+            ],
+            [
+              "off-plan-step-names",
+              "A planned step isn’t among the names",
+              "Offers the picture switch, and says what turning it on sends.",
+              () => {
+                jev(true, true);
+                mode("planstepnames");
+              },
+            ],
+            [
               "off-limit",
               "Plan limit reached",
               "Offers another AI instead of a dead end.",
@@ -6262,6 +6413,8 @@
           heard: false,
           set: {},
           page: "main",
+          doing: "",
+          routerKey: false,
         });
         $("#over").innerHTML = "";
         setOS(x.os || (S.os === "linux" ? "mac" : S.os));

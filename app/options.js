@@ -10,6 +10,11 @@ const options = {
   localVoice: flag,
   slow: flag,
   shareControls: flag,
+  // Lets Jev be sent a picture of the screen. Off until somebody turns it on.
+  jevSight: flag,
+  // Lets a vision model on OpenRouter plan a request for Jev from a picture
+  // of the screen. Off until somebody turns it on.
+  jevPlanner: flag,
   automaticUpdates: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),
   speed: (value) => ["", "priority", "ultrafast"].includes(value),

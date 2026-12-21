@@ -3,8 +3,13 @@
 // which asks the person and sends the input. See docs/jev.md.
 //
 // When Jev is unsure, or the control isn't in the list, the request ends with
-// a message. This never moves on to another model. It sends a picture of the
-// screen only in the app, and only when the app was started for that.
+// a message. It sends a picture of the screen only in the app, and only when
+// the app was started for that.
+//
+// It never moves on to another model by itself. The one exception is given
+// to it by the app as `planner`, which is only there after somebody turned on
+// “Plan from a picture”: a vision model that plans the request once from one
+// picture, as ask() explains. Jev still makes every choice on the screen.
 //
 // The command line has it read the controls itself. The desktop app gives it
 // `listed`, the controls its guard read for a picture of the screen. A step
@@ -13,7 +18,7 @@
 // computer unless the app also gives it `sight`, as bySight() explains.
 const { setTimeout: sleep } = require("node:timers/promises");
 const jev = require("./jev");
-const { needsPlan } = require("./jev-plan");
+const { enterStep, needsPlan, plansFirst } = require("./jev-plan");
 const { controlMap, hit } = require("./controls/map");
 const { View } = require("./zoom");
 
@@ -43,6 +48,45 @@ function middle(items) {
   const at = (a, b) => Math.min(1000, Math.max(0, Math.round((a + b) / 2)));
   return [left, right, top, bottom].every(Number.isFinite)
     ? { x: at(left, right), y: at(top, bottom) }
+    : null;
+}
+
+// What Jev says when names weren't enough. A picture could still find it.
+const unnamed = [
+  "Opensky can’t read any controls in this window, so Jev has nothing to choose from.",
+  "The control for this isn’t in the list Opensky can read. Nothing was done.",
+];
+
+// The two steps of a pictured plan that Opensky carries out itself. The
+// plan's reader has already held them to exactly these shapes.
+function ownStep(goal) {
+  if (enterStep.test(goal)) return { action: "press", text: "enter" };
+  const text = /^type\b/i.test(goal) ? jev.quoted(goal) : "";
+  return text ? { action: "type", text } : null;
+}
+
+// Jev didn't get as far as any input and a plan from a picture could still
+// help: runGoal() returns this instead of ending the request.
+const missed = Symbol("missed");
+
+// A planned step that failed, as one message: which step, then why. The app
+// reads it back with planStopped() to say it in its own words.
+const planStop = (index, total, step, reason) =>
+  `Plan step ${index} of ${total} didn’t work: ${step}\n` +
+  (/Nothing (?:more )?was done\.$/.test(reason)
+    ? reason.replace(/Nothing (?:more )?was done\.$/, "Nothing more was done.")
+    : `${reason} Nothing more was done.`);
+function planStopped(message) {
+  const match =
+    typeof message === "string" &&
+    /^Plan step (\d+) of (\d+) didn’t work: ([^\n]+)\n([\s\S]+)$/.exec(message);
+  return match
+    ? {
+        index: +match[1],
+        total: +match[2],
+        step: match[3],
+        reason: match[4].replace(/\s*Nothing more was done\.$/, ""),
+      }
     : null;
 }
 
@@ -279,14 +323,34 @@ class JevClient {
     const bounds = snapshot && (await this.bounds?.());
     return bounds ? controlMap(snapshot, bounds) : [];
   }
+  // One request. Most go straight to Jev. A longer one is split into tiny
+  // steps first, by the local planner, and Jev does each as its own turn.
+  //
+  // Where the app gives a `planner`, a vision model on another service does
+  // the splitting instead, from one picture of the screen, and it can also
+  // carry the words of a request such as “search for 10 lofi beats”, which
+  // Jev can't write. It is asked at most once for a request: first, for a
+  // request that needs a plan or unquoted text, or after Jev came up empty
+  // before any input. Its plan was checked by the app before it gets here.
   async ask(text) {
     if (this.closed) return;
     this.turn?.abort();
     const turn = (this.turn = new AbortController());
     const stopped = () => turn.signal.aborted;
+    const vision = typeof this.planner === "function";
+    this.stage = null;
     try {
-      let goals = [text];
-      if (typeof this.plan === "function" && needsPlan(text)) {
+      let goals = [text],
+        pictured = false;
+      if (vision && plansFirst(text)) {
+        goals = await this.pictured(text, turn);
+        if (!goals) return;
+        pictured = true;
+      } else if (
+        !vision &&
+        typeof this.plan === "function" &&
+        needsPlan(text)
+      ) {
         this.status("Planning the request…");
         const planned = await this.plan(text, { signal: turn.signal });
         if (stopped()) return;
@@ -299,21 +363,94 @@ class JevClient {
       // Earlier planned steps stay in the history Jev sees, so a check knows
       // what was already done and a later step doesn't undo it.
       const history = [];
+      if (vision && !pictured) {
+        const done = await this.runGoal(text, turn, history, true);
+        if (stopped() || !done) return;
+        if (done !== missed) return this.done("Done");
+        goals = await this.pictured(text, turn);
+        if (!goals) return;
+        pictured = true;
+      }
       for (let index = 0; index < goals.length; index++) {
         if (stopped()) return;
-        if (goals.length > 1)
-          this.status(`Plan ${index + 1} of ${goals.length}: ${goals[index]}`);
-        const done = await this.runGoal(goals[index], turn, history);
+        const goal = goals[index];
+        const own = pictured ? ownStep(goal) : null;
+        const planned = goals.length > 1 || pictured;
+        if (planned)
+          this.status(
+            `Plan ${index + 1} of ${goals.length}: ` +
+              (own?.action === "type" ? `Type \u201c${own.text}\u201d` : goal),
+          );
+        // A step of a pictured plan that fails says which step it was.
+        this.stage = pictured
+          ? { index: index + 1, total: goals.length, step: goal }
+          : null;
+        const done = own
+          ? await this.sendOwn(own, turn, history)
+          : await this.runGoal(goal, turn, history);
         if (stopped() || !done) return;
-        if (goals.length > 1)
-          history.push({ action: "completed", label: goals[index] });
+        if (planned) history.push({ action: "completed", label: goal });
       }
+      this.stage = null;
       this.done("Done");
     } catch (e) {
-      if (!stopped()) this.fail(e.message);
+      if (!stopped()) {
+        // Only the kind of failure, for whoever started the app.
+        if (typeof e.cause === "string") console.error("Jev:", e.cause);
+        this.fail(e.message);
+      }
     }
   }
-  async runGoal(text, turn, history = []) {
+  // Ask the app's planner, with one new picture of the screen. Returns the
+  // checked steps, or nothing when the request was stopped meanwhile.
+  async pictured(text, turn) {
+    const stopped = () => turn.signal.aborted;
+    this.stage = null;
+    this.status("Asking OpenRouter…");
+    const frame = await this.frame();
+    if (stopped()) return;
+    if (!frame)
+      throw Error(
+        "Opensky couldn’t take a picture to plan from. Nothing was done.",
+      );
+    const planned = await this.planner(text, { frame, signal: turn.signal });
+    if (stopped()) return;
+    if (
+      !Array.isArray(planned?.steps) ||
+      !planned.steps.length ||
+      planned.steps.some((step) => typeof step !== "string" || !step)
+    )
+      throw Error("The planner didn’t plan this request. Nothing was done.");
+    return planned.steps;
+  }
+  // Typing and Enter in a pictured plan are Opensky's own steps. Jev isn't
+  // asked: there is nothing to choose. The keys go where the step before
+  // put the keyboard, through the binding of a new picture, so the app's
+  // guard checks the window, takeover and the saved review setting as for
+  // any typing. No effect is claimed for them, so Enter is asked about
+  // unless the person chose never to be asked.
+  async sendOwn(step, turn, history) {
+    if (this.closed) return false;
+    const alive = () => !turn.signal.aborted;
+    try {
+      const view = new View(this);
+      this.arm();
+      const shot = await view.read(alive);
+      if (!alive() || !shot) return false;
+      await view.act([step]);
+      if (!alive()) return false;
+      history.push({
+        action: step.action,
+        label: step.action === "type" ? "the quoted text" : "Enter",
+      });
+      return true;
+    } catch (e) {
+      if (alive()) this.fail(e.message);
+      return false;
+    }
+  }
+  // `rescue` is true when a miss before any input may go to the planner.
+  async runGoal(text, turn, history = [], rescue = false) {
     if (this.closed) return false;
     const stopped = () => turn.signal.aborted;
     const alive = () => !stopped();
@@ -335,8 +472,13 @@ class JevClient {
     let steps = 0,
       waits = 0,
       scrolled,
-      typed = false;
+      typed = false,
+      sent = false;
     const sights = [];
+    // Names weren't enough, or Jev wasn't sure. Before any click, typing or
+    // scroll of this request, the planner can still be asked. After one, a
+    // plan made from the whole request could do it twice.
+    const miss = (message) => (rescue && !sent ? missed : this.fail(message));
     try {
       // A request is typed in a terminal, which is then the front window.
       // Moving the pointer or typing isn't watched until arm() below. The
@@ -391,6 +533,7 @@ class JevClient {
           if (steps >= maxSteps)
             return this.fail("Jev didn’t finish in eight steps. Stopped.");
           steps++;
+          sent = true;
           const result = await this.bySight(seen, text, view, options, alive, {
             quote,
             typing: !!quote && !typed,
@@ -403,10 +546,7 @@ class JevClient {
           if (result.typed) typed = true;
           continue;
         }
-        if (!items.length && !sees && !apps)
-          return this.fail(
-            "Opensky can’t read any controls in this window, so Jev has nothing to choose from.",
-          );
+        if (!items.length && !sees && !apps) return miss(unnamed[0]);
         this.status("Asking Jev…");
         const request = jev.decisionRequest({
           goal: text,
@@ -465,10 +605,15 @@ class JevClient {
           history.push({ action: "switch", label: target.name });
           continue;
         }
-        if (["look", "type"].includes(decision.kind) && sees) {
+        // Unsure from the names alone is a reason to look, where looking is
+        // allowed. The look has its own bars for confidence before any click.
+        const doubt =
+          decision.kind === "escalate" && decision.reason === "unsure";
+        if ((["look", "type"].includes(decision.kind) || doubt) && sees) {
           if (steps >= maxSteps)
             return this.fail("Jev didn’t finish in eight steps. Stopped.");
           steps++;
+          sent = true;
           const result = await this.bySight(seen, text, view, options, alive, {
             quote,
             typing: !!quote && !typed,
@@ -485,10 +630,7 @@ class JevClient {
           return this.fail(
             "Jev can’t type at this point in a request. Nothing more was done.",
           );
-        if (decision.kind === "look")
-          return this.fail(
-            "The control for this isn’t in the list Opensky can read. Nothing was done.",
-          );
+        if (decision.kind === "look") return miss(unnamed[1]);
         if (decision.kind === "wait") {
           if (++waits > maxWaits)
             return this.fail("The screen is still loading. Ask again.");
@@ -496,8 +638,12 @@ class JevClient {
           if (stopped()) return;
           continue;
         }
-        if (decision.kind !== "step")
-          return this.fail(reasons[decision.reason] ?? reasons.invalid);
+        if (decision.kind !== "step") {
+          const reason = reasons[decision.reason] ?? reasons.invalid;
+          return [reasons.unsure, reasons.invalid].includes(reason)
+            ? miss(reason)
+            : this.fail(reason);
+        }
         if (steps >= maxSteps)
           return this.fail("Jev didn’t finish in eight steps. Stopped.");
         const { item } = decision;
@@ -531,6 +677,7 @@ class JevClient {
         }
         waits = 0;
         steps++;
+        sent = true;
         await seen.act([step]);
         if (stopped()) return;
         history.push({
@@ -540,7 +687,11 @@ class JevClient {
         });
       }
     } catch (e) {
-      if (!stopped()) this.fail(e.message);
+      if (!stopped()) {
+        // Only the kind of failure, for whoever started the app.
+        if (typeof e.cause === "string") console.error("Jev:", e.cause);
+        this.fail(e.message);
+      }
       return false;
     }
   }
@@ -556,9 +707,20 @@ class JevClient {
   }
   fail(message) {
     if (this.closed) return;
+    // A pause or a cancelled question keeps its own words and its way back.
+    const { stage } = this;
+    this.stage = null;
+    if (stage && !/^(?:Paused · |Action cancelled$|Cancelled$)/.test(message))
+      message = planStop(stage.index, stage.total, stage.step, message);
+    // The same words the bar shows, for whoever started the app.
+    // Quoted words are what somebody asked to type, so they are left out.
+    console.error(
+      "Jev stopped:",
+      String(message).replace(/"[^"]*"|\u201c[^\u201d]*\u201d/g, "\u2026"),
+    );
     this.close();
     this.error(message);
   }
 }
 
-module.exports = { JevClient, maxSteps };
+module.exports = { JevClient, maxSteps, planStopped, unnamed };

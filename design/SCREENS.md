@@ -2,18 +2,18 @@
 
 # Every screen
 
-106 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
+116 screens. Open [the prototype](prototype.html) in a browser to use them, or add a name to its address to go straight to one, such as `prototype.html#ask-send`. [FLOWS.md](FLOWS.md) explains the order, and [DESIGN.md](../DESIGN.md) the rules.
 
 - [Setup](#setup) (8)
-- [Choose your AI](#choose-your-ai) (16)
+- [Choose your AI](#choose-your-ai) (17)
 - [Permissions](#permissions) (5)
 - [Practice](#practice) (5)
-- [The bar](#the-bar) (11)
+- [The bar](#the-bar) (12)
 - [Asking first](#asking-first) (8)
 - [On screen marks](#on-screen-marks) (4)
-- [Settings](#settings) (18)
+- [Settings](#settings) (22)
 - [Menus](#menus) (6)
-- [When something is off](#when-something-is-off) (14)
+- [When something is off](#when-something-is-off) (18)
 - [Updates](#updates) (5)
 - [Windows](#windows) (6)
 
@@ -128,6 +128,12 @@
 `key-openrouter` · Terra first, with speech turned into text locally.
 
 <img src="screens/key-openrouter.jpg" width="500" alt="API key: OpenRouter" />
+
+### API key: TypeSafe
+
+`key-typesafe` · Says that continuing shares button names with TypeSafe.
+
+<img src="screens/key-typesafe.jpg" width="500" alt="API key: TypeSafe" />
 
 ### API key: which service?
 
@@ -254,6 +260,12 @@
 `bar-working` · Says what it is doing, with Stop always there.
 
 <img src="screens/bar-working.jpg" width="500" alt="Working" />
+
+### Planning for Jev
+
+`bar-planning` · Names OpenRouter while the request and a picture are there.
+
+<img src="screens/bar-planning.jpg" width="500" alt="Planning for Jev" />
 
 ### Its own pointer
 
@@ -393,6 +405,12 @@
 
 <img src="screens/settings-ai-google.jpg" width="500" alt="Your AI with a Google key" />
 
+### Your AI with Jev
+
+`settings-ai-jev` · One model, and one line that says it is typed only.
+
+<img src="screens/settings-ai-jev.jpg" width="500" alt="Your AI with Jev" />
+
 ### Switch AI
 
 `settings-switch` · The same four ways as setup.
@@ -464,6 +482,24 @@
 `settings-more` · Everything most people never need.
 
 <img src="screens/settings-more.jpg" width="500" alt="More" />
+
+### More with Jev
+
+`settings-more-jev` · The picture switch appears only with Jev, and starts off.
+
+<img src="screens/settings-more-jev.jpg" width="500" alt="More with Jev" />
+
+### More with Jev and an OpenRouter key
+
+`settings-more-jev-plan` · The planning switch starts off, and says who gets the picture.
+
+<img src="screens/settings-more-jev-plan.jpg" width="500" alt="More with Jev and an OpenRouter key" />
+
+### More with Jev: names off
+
+`settings-more-jev-off` · Says in place that Jev is stopped.
+
+<img src="screens/settings-more-jev-off.jpg" width="500" alt="More with Jev: names off" />
 
 ### What you can say
 
@@ -576,6 +612,30 @@
 `off-key` · Names the service, so they know which key to replace.
 
 <img src="screens/off-key.jpg" width="500" alt="Key not accepted" />
+
+### Jev without button names
+
+`off-names` · Says nothing was clicked, and where to turn it back on.
+
+<img src="screens/off-names.jpg" width="500" alt="Jev without button names" />
+
+### Jev can’t find it by name
+
+`off-sight` · Offers the picture switch, and says what turning it on sends.
+
+<img src="screens/off-sight.jpg" width="500" alt="Jev can’t find it by name" />
+
+### A planned step didn’t work
+
+`off-plan-step` · Says which step stopped it, and that nothing came after.
+
+<img src="screens/off-plan-step.jpg" width="500" alt="A planned step didn’t work" />
+
+### A planned step isn’t among the names
+
+`off-plan-step-names` · Offers the picture switch, and says what turning it on sends.
+
+<img src="screens/off-plan-step-names.jpg" width="500" alt="A planned step isn’t among the names" />
 
 ### Plan limit reached
 

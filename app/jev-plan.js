@@ -49,6 +49,17 @@ function needsPlan(text) {
   );
 }
 
+// A request that needs words written which Jev can't take from quote marks:
+// “search for 10 lofi beats”, “type hello”. With exactly one thing in
+// quotes Jev types it itself, and no picture has to go anywhere.
+const writes =
+  /\b(?:type|write|enter|input|search\s+(?:for|up)|search\s+\S+\s+for|look\s+up|google)\s+\S/i;
+function wantsText(text) {
+  return typeof text === "string" && !quoted(text) && writes.test(text);
+}
+// Which requests a planner that can write takes before Jev is asked at all.
+const plansFirst = (text) => needsPlan(text) || wantsText(text);
+
 const planSchema = {
   type: "object",
   properties: {
@@ -180,10 +191,62 @@ function allowedOpen(step, apps) {
   });
 }
 
+// Fold case and spacing, so “10 Lofi  Beats” is still the person's words.
+const fold = (text) => text.toLowerCase().replace(/\s+/g, " ").trim();
+const enterStep = /^press\s+(?:the\s+)?enter(?:\s+key)?[.!]?$/i;
+const typeOnly = /^type\s+(?:"[^"]*"|\u201c[^\u201d]*\u201d)[.!]?$/i;
+const clicks = /^(?:click|select|choose)\b/i;
+// “Search … in youtube” needs youtube.com typed, which the person didn't
+// write out. Only the plain address of a site they named by its own word,
+// at one of three common endings: no path, no other host around it.
+// A short fixed list, so no other word of the request and no other ending
+// can become an address.
+const sites = {
+  youtube: "youtube.com",
+  google: "google.com",
+  github: "github.com",
+  wikipedia: "wikipedia.org",
+  reddit: "reddit.com",
+  amazon: "amazon.com",
+  bing: "bing.com",
+  linkedin: "linkedin.com",
+  facebook: "facebook.com",
+  instagram: "instagram.com",
+};
+// The person's words, as whole words: “y” is not in “youtube”.
+function whole(said, wanted) {
+  for (
+    let at = said.indexOf(wanted);
+    at >= 0;
+    at = said.indexOf(wanted, at + 1)
+  ) {
+    const before = said[at - 1] ?? " ";
+    const after = said[at + wanted.length] ?? " ";
+    if (!/[a-z0-9]/.test(before) && !/[a-z0-9]/.test(after)) return true;
+  }
+  return false;
+}
+function asked(said, text) {
+  const wanted = fold(text);
+  if (!wanted) return false;
+  if (whole(said, wanted)) return true;
+  const address = wanted.replace(/^www\./, "");
+  return Object.entries(sites).some(
+    ([name, host]) => host === address && whole(said, name),
+  );
+}
+
 // Read only tiny, one-action steps the operator can actually carry out. A
 // plan that asks it to read, remember, copy or type an unquoted value is
 // rejected before any input is sent.
-function readPlan(content, { apps = [] } = {}) {
+//
+// A planner that saw the screen can write, and the screen can lie to it. So
+// with `request`, the person's own words, its plan is held to more: a typing
+// step is the quoted text and nothing else, the text has to be in the
+// request or be the address of a site it names, and the step before it has
+// to click, because the keys go wherever that click put the keyboard. `enter` lets it press Enter, and no other key.
+function readPlan(content, { apps = [], request, enter = false } = {}) {
+  const said = typeof request === "string" ? fold(request) : null;
   const data = typeof content === "string" ? parse(content) : content;
   if (!data || typeof data !== "object" || Array.isArray(data))
     throw Error("The planner sent an unreadable plan. Nothing was done.");
@@ -225,6 +288,22 @@ function readPlan(content, { apps = [] } = {}) {
       /\b(?:and then|then|after that|afterwards|followed by)\b|;/i.test(outside)
     )
       throw Error(unsupported);
+    if (enter && enterStep.test(step)) {
+      // Only to send what the step before typed. Never by itself, where it
+      // would press whatever button a window happens to offer.
+      if (said !== null && !/^type\b/i.test(steps.at(-1) ?? ""))
+        throw Error(unsupported);
+      steps.push("Press Enter");
+      continue;
+    }
+    // Only a typing step may carry words to type. Anywhere else a quoted
+    // span, or a second action after “and”, could become typed text.
+    if (
+      said !== null &&
+      !/^type\b/i.test(step) &&
+      (/["\u201c\u201d'\u2018\u2019]/.test(step) || /\band\b/i.test(step))
+    )
+      throw Error(unsupported);
     if (/^press\b/i.test(step)) {
       const key = step
         .replace(/^press\s+(?:the\s+)?/i, "")
@@ -233,7 +312,17 @@ function readPlan(content, { apps = [] } = {}) {
       if (!key || keyboardOnly.test(key) || /,|\band\b/i.test(key))
         throw Error(unsupported);
     }
-    if (/^type\b/i.test(step) && !quoted(step)) throw Error(unsupported);
+    if (/^type\b/i.test(step)) {
+      const text = quoted(step);
+      if (!text) throw Error(unsupported);
+      if (
+        said !== null &&
+        (!typeOnly.test(step) ||
+          !asked(said, text) ||
+          !clicks.test(steps.at(-1) ?? ""))
+      )
+        throw Error(unsupported);
+    }
     steps.push(step);
   }
   return { steps };
@@ -300,10 +389,13 @@ async function plan(
 
 module.exports = {
   defaultModel,
+  enterStep,
   localBase,
   maxPlanSteps,
   needsPlan,
   plan,
+  plansFirst,
+  wantsText,
   plannerPrompt,
   planRequest,
   readPlan,

@@ -16,13 +16,18 @@ function session(initial = {}, env = {}, disk = {}) {
   const checks = [];
   const catalogs = [];
   const writes = [];
+  let stopped = 0;
   const ipcMain = new EventEmitter();
   ipcMain.handle = (name, fn) => (handlers[name] = fn);
   const mocks = {
     electron: {
       app: { requestSingleInstanceLock: () => false, quit() {}, on() {} },
       ipcMain,
-      globalShortcut: { unregister() {}, isRegistered: () => false },
+      // stop() gives Escape back, which is how a test sees a session end.
+      globalShortcut: {
+        unregister: (key) => key === "Escape" && stopped++,
+        isRegistered: () => false,
+      },
       safeStorage: {
         isEncryptionAvailable: () => true,
         encryptString: (text) => Buffer.from(text),
@@ -95,7 +100,7 @@ function session(initial = {}, env = {}, disk = {}) {
       model,
       key: "synthetic-" + model,
     });
-  return { checks, writes, invoke, connect, catalogs };
+  return { checks, writes, invoke, connect, catalogs, stops: () => stopped };
 }
 
 test("More models checks just the chosen local model before switching", async () => {
@@ -367,4 +372,133 @@ test("forgetting a key or selecting a local model cancels an earlier check", asy
     if (forget) assert.equal(writes[0].secret, undefined);
     else assert.equal(writes[0].provider, "here");
   }
+});
+
+test("choosing Jev shares button names, starts with pictures off and never sends the key elsewhere", async () => {
+  const { checks, writes, invoke } = session({
+    provider: "chatgpt",
+    jevSight: true,
+  });
+  const pending = invoke("connect", {
+    connection: "jev",
+    model: "jev-1.16.0",
+    key: "apikey_synthetic",
+  });
+  assert.deepEqual(checks[0].args.slice(0, 3), [
+    "jev",
+    "jev-1.16.0",
+    "apikey_synthetic",
+  ]);
+  checks[0].resolve();
+  await pending;
+  const saved = writes.at(-1);
+  assert.equal(saved.provider, "jev");
+  assert.equal(saved.shareControls, true);
+  assert.equal(saved.jevSight, undefined);
+  assert.equal(typeof saved.typesafeSecret, "string");
+});
+
+test("a key that isn’t TypeSafe’s is refused for Jev before anything is sent", async () => {
+  const { checks, invoke } = session({ provider: "chatgpt" });
+  await assert.rejects(
+    invoke("connect", {
+      connection: "jev",
+      model: "jev-1.16.0",
+      key: "sk-or-synthetic",
+    }),
+    /TypeSafe key/,
+  );
+  await assert.rejects(
+    invoke("connect", {
+      connection: "openai",
+      model: "gpt-6.1-terra",
+      key: "apikey_synthetic",
+    }),
+    /Choose Jev for this key/,
+  );
+  assert.equal(checks.length, 0);
+});
+
+test("leaving Jev turns pictures off again, and the picture switch is one setting", async () => {
+  const { checks, writes, invoke } = session({
+    provider: "jev",
+    shareControls: true,
+  });
+  invoke("set", "jevSight", true);
+  assert.equal(writes.at(-1).jevSight, true);
+  assert.throws(() => invoke("set", "jevSight", "yes"));
+  const pending = invoke("connect", {
+    connection: "openai",
+    model: "gpt-6.1-terra",
+    key: "sk-proj-synthetic",
+  });
+  checks[0].resolve();
+  await pending;
+  assert.equal(writes.at(-1).jevSight, undefined);
+  assert.equal(writes.at(-1).shareControls, false);
+});
+
+test("with Jev already chosen, picking its model again leaves Share button names as they set it", async () => {
+  const { writes, invoke } = session({
+    provider: "jev",
+    shareControls: false,
+    typesafeSecret: Buffer.from("apikey_synthetic").toString("base64"),
+  });
+  await invoke("connect", { connection: "jev", model: "jev-1.16.0" });
+  assert.equal(writes.at(-1).provider, "jev");
+  assert.equal(writes.at(-1).shareControls, false);
+});
+
+test("forgetting the TypeSafe key also turns pictures off", async () => {
+  const { writes, invoke } = session({
+    provider: "jev",
+    shareControls: true,
+    jevSight: true,
+    typesafeSecret: Buffer.from("apikey_synthetic").toString("base64"),
+  });
+  invoke("forgetKey");
+  assert.equal(writes.at(-1).jevSight, undefined);
+  assert.equal(writes.at(-1).typesafeSecret, undefined);
+});
+
+test("the planning switch is one setting, and switching AI or forgetting the key turns it off", async () => {
+  const { checks, writes, invoke } = session({
+    provider: "jev",
+    shareControls: true,
+    typesafeSecret: Buffer.from("apikey_synthetic").toString("base64"),
+  });
+  invoke("set", "jevPlanner", true);
+  assert.equal(writes.at(-1).jevPlanner, true);
+  assert.throws(() => invoke("set", "jevPlanner", "yes"));
+  // Picking Jev’s model again is not a switch, so it stays as they set it.
+  await invoke("connect", { connection: "jev", model: "jev-1.16.0" });
+  assert.equal(writes.at(-1).jevPlanner, true);
+  const pending = invoke("connect", {
+    connection: "openai",
+    model: "gpt-6.1-terra",
+    key: "sk-proj-synthetic",
+  });
+  checks[0].resolve();
+  await pending;
+  assert.equal(writes.at(-1).provider, "openai");
+  assert.equal(writes.at(-1).jevPlanner, undefined);
+
+  const forgetting = session({
+    provider: "jev",
+    shareControls: true,
+    jevPlanner: true,
+    typesafeSecret: Buffer.from("apikey_synthetic").toString("base64"),
+  });
+  forgetting.invoke("forgetKey");
+  assert.equal(forgetting.writes.at(-1).jevPlanner, undefined);
+  assert.equal(forgetting.writes.at(-1).typesafeSecret, undefined);
+});
+
+test("changing the planning switch ends the session, so the next request starts with the new choice", () => {
+  const { stops, invoke } = session({ provider: "jev", shareControls: true });
+  const before = stops();
+  invoke("set", "jevPlanner", true);
+  assert.equal(stops(), before + 1);
+  invoke("set", "jevPlanner", false);
+  assert.equal(stops(), before + 2);
 });

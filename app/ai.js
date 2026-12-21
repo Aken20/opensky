@@ -144,6 +144,20 @@ const services = [
       },
     ],
   },
+  {
+    name: "TypeSafe",
+    key: /^apikey_/,
+    keyPage: "jev",
+    models: [
+      {
+        connection: "jev",
+        id: "jev-1.16.0",
+        name: "Jev 1.16",
+        detail:
+          "Picks from the names of what’s on screen. Typed requests only.",
+      },
+    ],
+  },
 ];
 // Services whose whole catalogue can be browsed one level down.
 const browsable = ["openrouter", "vercel", "deepseek", "trustedrouter"];

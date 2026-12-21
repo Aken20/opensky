@@ -46,6 +46,7 @@ test("checking a key sends it to its own service and never repeats it in errors"
     vercel: "ai-gateway.vercel.sh",
     deepseek: "api.deepseek.com",
     trustedrouter: "api.trustedrouter.com",
+    jev: "api.typesafe.ai",
   };
   for (const [id, host] of Object.entries(hosts)) {
     const answer = (status) => async (url, init) => {
@@ -526,4 +527,18 @@ test("one setting changes at a time and unknown values are refused", () => {
     ["show", "nowhere"],
   ])
     assert.throws(() => setOption(config, name, value));
+});
+
+test("a TypeSafe key is checked by reading its model list, which sends nothing else", async () => {
+  const seen = [];
+  await checkKey("jev", "jev-1.16.0", "apikey_synthetic", async (url, init) => {
+    seen.push([url, init]);
+    return new Response("{}", { status: 200 });
+  });
+  assert.equal(seen.length, 1);
+  const [url, init] = seen[0];
+  assert.equal(url, "https://api.typesafe.ai/v1/models");
+  assert.equal(init.method, undefined);
+  assert.equal(init.body, undefined);
+  assert.deepEqual(init.headers, { Authorization: "Bearer apikey_synthetic" });
 });
