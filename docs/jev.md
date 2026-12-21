@@ -1,6 +1,6 @@
 # A fast path with Jev
 
-This is a prototype in this fork. The desktop app doesn’t use it. The [command line](cli.md) does, and only when you pass `--provider jev`.
+This is a prototype in this fork. Nothing uses it unless you ask: the [command line](cli.md) with `--provider jev`, or the [desktop app](#in-the-desktop-app) started with `OPENSKY_JEV=1`.
 
 ## The idea
 
@@ -106,6 +106,7 @@ Each step reads the front window’s controls, asks Jev, then reads the controls
 
 - **One step at a time, eight at most.** After each one it reads the controls and asks again.
 - **A scroll lands in the middle of the listed controls**, because a wheel turn goes to whatever is under the pointer. If a scroll leaves every control where it was, it doesn’t scroll again.
+- **It won’t click a control that shares its spot with another one**, such as a row with a button on it. Jev chooses by name and can’t see which of the two a click would reach.
 - **It won’t click the same control a third time in a row.** That also stops a request that really needs three clicks on the same button.
 - **It waits for a loading screen at most three times** before each step.
 - **Stopping the request** also stops the wait for Jev. Nothing is read or sent after that.
@@ -140,8 +141,29 @@ Two things went wrong. One read of Character Map out of about ten came back empt
 
 Reading the controls twice takes about a second on Windows, three times as long as Jev’s answer. No click or scroll has reached a real window: the tests for those use a fake window, a fake Jev and a fake pointer.
 
+## In the desktop app
+
+Start the app with two things set, and typed requests go to Jev instead of your saved connection until you close it:
+
+```sh
+export TYPESAFE_API_KEY=...
+OPENSKY_JEV=1 npm start
+```
+
+The key alone changes nothing, and nothing in Settings changes. Without `OPENSKY_JEV=1` the app behaves as before.
+
+It works the way the command line does, with three differences:
+
+- **The app’s own checks run the step.** Opensky takes a picture of the screen, reads the controls for it and gives Jev that list. A click then goes through the same checks as a click from any other AI: it asks you when it matters, checks the control again just before input and stops if you take over. So there’s no second read and no wait at the start. A scroll has no such late check, here or with any other AI.
+- **The picture stays on this computer.** The app needs it for those checks. Jev still gets only names.
+- **Typed requests only.** Opening the bar doesn’t start listening. Asking to talk stops with “Jev takes typed requests only.” Built-in commands such as “scroll down” never reach Jev, as with any connection.
+
+Its messages are in English only, and Settings still shows your saved connection while Jev is answering.
+
+This hasn’t run in a real window, and three things are not tested at all: the voice refusal, a Jev step going through the app’s real guard from end to end, and “Carry on” after a pause, which sends Jev a longer request that it may not handle. The tests load the app’s own request handler with a stand-in screen and a stand-in Jev. They show that a typed request reaches Jev with its own key and no saved model, and that without the launch setting the saved connection answers. Separate tests cover the guard’s list and the client’s steps.
+
 ## What’s next
 
-1. Use it in the desktop app, where Windows and Mac can approve a click.
+1. Run it in the desktop app on a spare computer or a virtual one, and time a whole task.
 2. Repeat the live runs enough times to give a hit rate, with real control lists.
 3. Bring finding and checking by sight into the loop, and pad or scale a short picture so it fits Jev’s limits.

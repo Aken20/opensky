@@ -204,7 +204,7 @@ test("a failed request or a refused action ends the request once", async () => {
 function everyPause(at) {
   const many = window(
     ...Array.from({ length: 40 }, (_, i) =>
-      control("c" + i, "Item " + i, 10 * i, 10 * i),
+      control("c" + i, "Item " + i, (i % 8) * 120, Math.floor(i / 8) * 60),
     ),
   );
   const rows = Array.from({ length: 40 }, (_, i) => String(i + 1));
@@ -386,7 +386,7 @@ test("waiting is bounded and sends no input", async () => {
 test("a long list asks about the chosen control before clicking it", async () => {
   const many = window(
     ...Array.from({ length: 40 }, (_, i) =>
-      control("c" + i, "Item " + i, 10 * i, 10 * i),
+      control("c" + i, "Item " + i, (i % 8) * 120, Math.floor(i / 8) * 60),
     ),
   );
   const rows = Array.from({ length: 40 }, (_, i) => String(i + 1));
@@ -465,4 +465,18 @@ test("the key is read once and kept from helpers", () => {
   const kept = takeProviderEnvironment(env);
   assert.equal(kept.TYPESAFE_API_KEY, "k-test");
   assert.deepEqual(env, { PATH: "p" });
+});
+
+test("a control that shares its spot with another is never clicked", async () => {
+  // A wide row with a small button sitting on its middle.
+  const row = { ...control("r", "Invoice 12", 100, 100), width: 400 };
+  const inner = control("d", "Delete item", 250, 100);
+  const { client, log } = desk({
+    screens: [window(row, inner)],
+    replies: [reply("CLICK", { target: "1" })],
+  });
+  await client.ask("open invoice 12");
+  assert.deepEqual(log.acts, []);
+  assert.deepEqual(log.done, []);
+  assert.match(log.errors[0], /overlaps/);
 });

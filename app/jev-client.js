@@ -4,9 +4,16 @@
 //
 // When Jev is unsure, or the control isn't in the list, the request ends with
 // a message. This never moves on to another model or sends a picture.
+//
+// The command line has it read the controls itself. The desktop app gives it
+// `listed`, the controls its guard read for a picture of the screen. A step
+// then goes through that picture's one-use binding, so the guard checks the
+// click against the very list Jev chose from. The picture stays on this
+// computer.
 const { setTimeout: sleep } = require("node:timers/promises");
 const jev = require("./jev");
-const { controlMap } = require("./controls/map");
+const { controlMap, hit } = require("./controls/map");
+const { View } = require("./zoom");
 
 const maxSteps = 8;
 const maxWaits = 3;
@@ -15,6 +22,8 @@ const reasons = {
   blocked: "Jev can’t do this with the controls it was given.",
   invalid: "Jev’s answer didn’t make sense. Nothing was done.",
   changed: "The controls changed while Jev was deciding. Ask again.",
+  overlap:
+    "The control Jev chose overlaps another one, so the click can’t be checked. Nothing was done.",
 };
 
 // Where each control is, to tell whether a scroll moved anything.
@@ -51,6 +60,23 @@ class JevClient {
     // Close only what this client opened.
     this.owned = !access;
   }
+  // What can be chosen from now, and how to act on it. `again` says whether
+  // to read once more before input, which the app's guard does by itself.
+  async see(view, alive) {
+    if (typeof this.listed !== "function")
+      return {
+        items: await this.controls(),
+        act: (steps) => this.act(steps),
+        again: true,
+      };
+    const shot = await view.read(alive);
+    if (!shot || !alive()) return null;
+    const items = await this.listed(shot.image);
+    return { items, act: (steps) => view.act(steps), again: false };
+  }
+  // The app sends what the microphone hears to every client. This one takes
+  // typed requests only.
+  audio() {}
   // The controls of the front window, placed on the 0–1000 grid.
   async controls() {
     this.access ??= require("./controls/platform").platformAccess();
@@ -63,15 +89,18 @@ class JevClient {
     this.turn?.abort();
     const turn = (this.turn = new AbortController());
     const stopped = () => turn.signal.aborted;
+    const alive = () => !stopped();
     const options = { key: this.key, signal: turn.signal };
     const history = [];
+    const view = new View(this);
     let steps = 0,
       waits = 0,
       scrolled;
     try {
       // A request is typed in a terminal, which is then the front window.
-      // Moving the pointer or typing isn't watched until arm() below.
-      if (this.lead > 0) {
+      // Moving the pointer or typing isn't watched until arm() below. The
+      // app's bar steps aside by itself.
+      if (this.lead > 0 && typeof this.listed !== "function") {
         const seconds = Math.round(this.lead / 1000);
         this.status(
           `Bring the window you want to the front. Reading its controls in ${seconds} seconds…`,
@@ -82,8 +111,9 @@ class JevClient {
       for (;;) {
         this.arm();
         this.status("Reading the controls…");
-        const items = await this.controls();
-        if (stopped()) return;
+        const seen = await this.see(view, alive);
+        if (stopped() || !seen) return;
+        const { items } = seen;
         if (!items.length)
           return this.fail(
             "Opensky can’t read any controls in this window, so Jev has nothing to choose from.",
@@ -116,7 +146,7 @@ class JevClient {
           decision = read(items);
         }
         let now = items;
-        if (decision.kind === "step") {
+        if (decision.kind === "step" && seen.again) {
           // Deciding took a moment. Act on where things are now, and only if
           // the list still reads the same.
           now = await this.controls();
@@ -140,6 +170,11 @@ class JevClient {
         if (steps >= maxSteps)
           return this.fail("Jev didn’t finish in eight steps. Stopped.");
         const { item } = decision;
+        // Jev chooses by name and can't see what else is at that spot. Where
+        // two controls share it, nothing can tell which one a click reaches,
+        // and the app's guard couldn't name it to ask about it.
+        if (item && hit(now, item.x, item.y) !== item)
+          return this.fail(reasons.overlap);
         let { step } = decision;
         const label = item?.name;
         if (step.action === "scroll") {
@@ -165,7 +200,7 @@ class JevClient {
         }
         waits = 0;
         steps++;
-        await this.act([step]);
+        await seen.act([step]);
         if (stopped()) return;
         history.push({ action: step.action, ...(label ? { label } : {}) });
       }

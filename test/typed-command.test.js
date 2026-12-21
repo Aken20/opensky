@@ -65,12 +65,16 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   }
   stub("../app/providers", {
     takeProviderEnvironment: () => ({}),
-    availableKey: () => "chatgpt",
-    readKey: () => "",
-    modelSettings: () => ({}),
-    slots: {},
+    // The TypeSafe key, when the app was started for Jev.
+    jevLaunch: () => options.jev ?? "",
+    availableKey: () => (options.nothingSaved ? undefined : "chatgpt"),
+    readKey: () => options.savedKey ?? "",
+    modelSettings: () => options.models ?? {},
+    slots: options.slots ?? {},
   });
   stub("../app/codex", { Subscription: Client });
+  if (options.JevClient)
+    stub("../app/jev-client", { JevClient: options.JevClient });
   const main = require.resolve("../app/main");
   // A real command must come from the bar's main frame.
   const ends = new EventEmitter();
@@ -371,4 +375,82 @@ test("retrying a numbered command stays local after its badges disappear", async
     "Describe this picture",
     "Carry on with this request. Part of it may already be done, so look at the screen first: Describe this picture",
   ]);
+});
+
+test("started for Jev, a typed request goes to Jev and not the saved connection", async (t) => {
+  const made = [];
+  const client = (name) =>
+    class {
+      constructor(key, callbacks) {
+        made.push({ name, key, callbacks });
+      }
+      ask(text) {
+        made.at(-1).asked = text;
+        return Promise.resolve();
+      }
+      fail() {}
+    };
+  const jev = loadCommand(t, client("saved"), {}, undefined, {
+    jev: "k-test",
+    JevClient: client("jev"),
+    // A saved connection with its own key and model. Neither may reach Jev.
+    savedKey: "saved-key",
+    models: { chatgpt: "saved-model" },
+    slots: { chatgpt: "secret" },
+  });
+  await jev({}, "Turn on dark mode");
+  assert.equal(made.length, 1);
+  assert.equal(made[0].name, "jev");
+  assert.equal(made[0].key, "k-test");
+  assert.equal(made[0].asked, "Turn on dark mode");
+  // It gets the guard's controls and no model from the saved connection.
+  assert.equal(typeof made[0].callbacks.listed, "function");
+  assert.equal(made[0].callbacks.model, undefined);
+  assert.deepEqual(await made[0].callbacks.listed("no such picture"), []);
+});
+
+test("without that launch, the saved connection answers", async (t) => {
+  const made = [];
+  const client = (name) =>
+    class {
+      constructor(key) {
+        made.push({ name, key });
+      }
+      ask() {
+        return Promise.resolve();
+      }
+      fail() {}
+    };
+  const saved = loadCommand(t, client("saved"), {}, undefined, {
+    JevClient: client("jev"),
+  });
+  await saved({}, "Turn on dark mode");
+  assert.deepEqual(made, [{ name: "saved", key: "" }]);
+});
+
+test("started for Jev with nothing saved, a typed request still reaches Jev", async (t) => {
+  const made = [];
+  class Jev {
+    constructor(key) {
+      made.push(key);
+    }
+    ask() {
+      return Promise.resolve();
+    }
+    fail() {}
+  }
+  const none = class {
+    constructor() {
+      made.push("saved");
+    }
+  };
+  // A saved connection that needs a key and has none must not block Jev.
+  const command = loadCommand(t, none, {}, undefined, {
+    jev: "k-test",
+    JevClient: Jev,
+    nothingSaved: true,
+    slots: { chatgpt: "secret" },
+  });
+  await command({}, "Turn on dark mode");
+  assert.deepEqual(made, ["k-test"]);
 });

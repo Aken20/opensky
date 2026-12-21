@@ -461,6 +461,15 @@ class Guard {
     const controls = await current.map;
     return this.observation === current ? hints(controls) : "";
   }
+  // The controls read for the picture just shown to observe(), for a client
+  // that chooses from the list instead of from the picture. They are the
+  // same ones a click is checked against. Any other picture has none.
+  async listed(frame) {
+    const current = this.observation;
+    if (!frame || current?.frame !== frame) return [];
+    const items = await current.map;
+    return this.observation === current ? items : [];
+  }
   // The connector keeps this closure locally alongside the pending model
   // response. Two identical images are still two separate observations.
   bind(frame, dispatch) {

@@ -64,8 +64,10 @@ function takeProviderEnvironment(env) {
     ...names,
     "OPENSKY_CUSTOM_BASE_URL",
     "OPENSKY_MODEL",
-    // Only the command line's Jev provider reads this one.
+    // Only Jev reads these two: the command line's provider, and the app
+    // when it is started for Jev.
     "TYPESAFE_API_KEY",
+    "OPENSKY_JEV",
   ]) {
     if (env[name] !== undefined) settings[name] = env[name];
   }
@@ -76,6 +78,13 @@ function takeProviderEnvironment(env) {
   }
   return settings;
 }
+// The app uses Jev only when it is started for it: OPENSKY_JEV=1 and a
+// TypeSafe key. The key alone changes nothing. Returns that key, or "".
+// See docs/jev.md.
+const jevLaunch = (settings) => {
+  const key = settings?.OPENSKY_JEV === "1" && settings.TYPESAFE_API_KEY;
+  return typeof key === "string" && key.trim() ? key : "";
+};
 const liveModels = {
   gemini: ["gemini-4-live", "gemini-3.8-live"],
   routerlive: ["google/gemini-3.8-live"],
@@ -326,6 +335,7 @@ function routerModels(data) {
     );
 }
 module.exports = {
+  jevLaunch,
   takeProviderEnvironment,
   availableKey,
   modelSettings,

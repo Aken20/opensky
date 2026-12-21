@@ -58,10 +58,12 @@ const {
 const { WhisperServer } = require("./whisper");
 const { Subscription, Server } = require("./codex");
 const { OpenRouter, OpenRouterText, catalog } = require("./openrouter");
+const { JevClient } = require("./jev-client");
 const { OpenAI, Google } = require("./openai");
 const { TrustedRouter, trustedRouterModels } = require("./trustedrouter");
 const {
   takeProviderEnvironment,
+  jevLaunch,
   availableKey,
   modelSettings,
   credentials,
@@ -202,6 +204,9 @@ const relaunch =
   !process.argv.includes("--stop") &&
   !process.argv.some((arg) => arg.startsWith("--ozone-platform="));
 const providerEnv = relaunch ? {} : takeProviderEnvironment(process.env);
+// Started with OPENSKY_JEV=1 and a TypeSafe key, typed requests go to Jev
+// instead of the saved connection, until the app is closed. See docs/jev.md.
+const jevKey = () => jevLaunch(providerEnv);
 const mac = process.platform === "darwin";
 const windows = process.platform === "win32";
 let bar,
@@ -664,10 +669,13 @@ function settings() {
     startAtLoginError: loginStatus.error,
     startedAtLogin,
     voice: config.voice !== false,
-    autoListen: listensOnOpen(config, {
-      voiceHere: !!whisper,
-      direct: hearsDirectly(),
-    }),
+    // Jev takes typed requests only, so opening the bar doesn't listen.
+    autoListen:
+      !jevKey() &&
+      listensOnOpen(config, {
+        voiceHere: !!whisper,
+        direct: hearsDirectly(),
+      }),
     packagedVoice: !!whisper,
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
@@ -2124,7 +2132,9 @@ async function execute(steps, localOnly, resolveStep, checkCapture) {
 // The model ChatGPT picked when nobody chose one.
 let chosen = "";
 function configured() {
-  return Boolean(config.provider || availableKey(config, providerEnv));
+  return Boolean(
+    config.provider || availableKey(config, providerEnv) || jevKey(),
+  );
 }
 function connect() {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
@@ -2137,26 +2147,29 @@ function connect() {
   clearTimeout(idleTimer);
   if (live) return live;
   const mode = provider();
-  const key = apiKey();
-  if (slots[mode] && mode !== "custom" && !key)
+  const jev = jevKey();
+  const key = jev || apiKey();
+  if (!jev && slots[mode] && mode !== "custom" && !key)
     throw Error("Check your " + serviceName(mode) + " API key.");
-  const Client = {
-    chatgpt: Subscription,
-    openai: OpenAI,
-    google: Google,
-    api: Live,
-    gemini: Gemini,
-    routerlive: Gemini,
-    here: LocalVision,
-    ollama: LocalVision,
-    studio: LocalVision,
-    minicpm: MiniCPM,
-    openrouter: config.routerAudio ? OpenRouter : OpenRouterText,
-    trustedrouter: TrustedRouter,
-    vercel: Vercel,
-    deepseek: DeepSeek,
-    custom: CustomGateway,
-  }[mode];
+  const Client = jev
+    ? JevClient
+    : {
+        chatgpt: Subscription,
+        openai: OpenAI,
+        google: Google,
+        api: Live,
+        gemini: Gemini,
+        routerlive: Gemini,
+        here: LocalVision,
+        ollama: LocalVision,
+        studio: LocalVision,
+        minicpm: MiniCPM,
+        openrouter: config.routerAudio ? OpenRouter : OpenRouterText,
+        trustedrouter: TrustedRouter,
+        vercel: Vercel,
+        deepseek: DeepSeek,
+        custom: CustomGateway,
+      }[mode];
   let settled;
   // Only when a request is on its way. While somebody is still talking, the
   // bar stays, with Stop in reach.
@@ -2170,7 +2183,8 @@ function connect() {
     prepare,
     tr: trace,
     provider: mode,
-    model: modelSettings(config, providerEnv)[mode],
+    // Jev pins its own model. The saved one belongs to another service.
+    model: jev ? undefined : modelSettings(config, providerEnv)[mode],
     ...(mode === "custom" ? { baseUrl: config.customBaseUrl } : {}),
     ...(mode === "here" ? { server: () => onDevice.start() } : {}),
     speed: config.speed,
@@ -2203,6 +2217,8 @@ function connect() {
     },
     observe: (frame, share = true) =>
       guard.observe(frame, share && config.shareControls === true),
+    // Only Jev asks for this: the controls read for that picture.
+    listed: (frame) => guard.listed(frame),
     bind: (frame) =>
       bindScreen(frame, {
         guard,
@@ -2379,6 +2395,12 @@ async function startListening(requested, automatic) {
   if (!configured()) {
     setup.open("ai");
     return;
+  }
+  // Jev's client has no ears. Say so when somebody asks to talk, instead of
+  // listening to nothing. Opening the bar isn't asking.
+  if (jevKey()) {
+    if (automatic) return;
+    throw Error("Jev takes typed requests only.");
   }
   if (!hearsDirectly() && !whisperLanguage(config.language))
     throw Error(
